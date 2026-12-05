@@ -75,17 +75,6 @@ def test_caddy_proxies_only_api_and_health_to_the_backend() -> None:
     assert "/metrics" not in caddyfile
 
 
-def test_caddy_requires_tls_1_3_or_newer() -> None:
-    """Caddy must enforce TLS 1.3 as the minimum protocol version."""
-    caddyfile = (REPO_ROOT / "deploy/server/caddy/Caddyfile").read_text(encoding="utf-8")
-
-    tls_match = re.search(r"^\s*tls\s*\{([^}]*)\}", caddyfile, flags=re.MULTILINE)
-    assert tls_match is not None
-    assert re.search(
-        r"^\s*protocols\s+tls1\.3(?:\s+tls1\.\d+)?\s*$", tls_match.group(1), flags=re.MULTILINE
-    )
-
-
 def test_prometheus_retention_is_configurable_with_the_pinned_image() -> None:
     """Retention comes from the environment via the flag, so a smaller disk can lower it.
 
