@@ -11,7 +11,9 @@ test without creating or dropping the schema per test, on SQLite locally and on 
 from __future__ import annotations
 
 import os
+import signal
 from collections.abc import Iterator
+from typing import Any
 
 import pytest
 from sqlalchemy import Engine, create_engine, event
@@ -35,6 +37,38 @@ def _configure_sqlite_savepoints(engine: Engine) -> None:
     @event.listens_for(engine, "begin")
     def _sqlite_begin(connection: object) -> None:
         connection.exec_driver_sql("BEGIN")  # type: ignore[attr-defined]
+
+
+_DEFAULT_TEST_TIMEOUT_SECONDS = 30.0
+_SLOW_TEST_TIMEOUT_SECONDS = 60.0
+
+
+@pytest.fixture(autouse=True)
+def per_test_timeout(request: pytest.FixtureRequest) -> Iterator[None]:
+    """Fail any hanging backend test with TimeoutError instead of blocking CI or pre-push."""
+    sigalrm = getattr(signal, "SIGALRM", None)
+    setitimer = getattr(signal, "setitimer", None)
+    itimer_real = getattr(signal, "ITIMER_REAL", None)
+    if sigalrm is None or setitimer is None or itimer_real is None:
+        yield
+        return
+
+    is_extended = (
+        request.node.get_closest_marker("slow") is not None
+        or request.node.get_closest_marker("postgres") is not None
+    )
+    timeout_seconds = _SLOW_TEST_TIMEOUT_SECONDS if is_extended else _DEFAULT_TEST_TIMEOUT_SECONDS
+
+    def _on_timeout(_signum: int, _frame: Any) -> None:
+        raise TimeoutError(f"Test {request.node.nodeid} exceeded {timeout_seconds:.0f}s timeout")
+
+    previous_handler = signal.signal(sigalrm, _on_timeout)
+    setitimer(itimer_real, timeout_seconds)
+    try:
+        yield
+    finally:
+        setitimer(itimer_real, 0.0)
+        signal.signal(sigalrm, previous_handler)
 
 
 @pytest.fixture(scope="session")
