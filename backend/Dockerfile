@@ -1,7 +1,7 @@
 # Backend image for Docker Compose. Dependencies are installed from the lockfile.
 FROM python:3.15-alpine
 
-COPY --from=ghcr.io/astral-sh/uv:0.13.5-alpine /usr/local/bin/uv /usr/local/bin/uvx /usr/local/bin/
+COPY --from=ghcr.io/astral-sh/uv:0.13.13-alpine /usr/local/bin/uv /usr/local/bin/uvx /usr/local/bin/
 
 RUN apk add --no-cache bash curl git github-cli tar && \
     curl -fsSL https://opencode.ai/install | bash

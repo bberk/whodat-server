@@ -2,6 +2,6 @@
 # remote Docker daemon, so a bind mount of a laptop path does not exist on the server and fails
 # with "not a directory". Building the config in, as the Caddy image does, keeps the build context
 # local and the running container self-contained.
-FROM prom/prometheus:v3.15.1
+FROM prom/prometheus:v3.16.0
 
 COPY prometheus.yml /etc/prometheus/prometheus.yml

@@ -94,7 +94,7 @@ def test_prometheus_retention_is_configurable_with_the_pinned_image() -> None:
     dockerfile = (REPO_ROOT / "deploy/server/monitoring/prometheus/Dockerfile").read_text(
         encoding="utf-8"
     )
-    assert "FROM prom/prometheus:v3.15.1" in dockerfile
+    assert "FROM prom/prometheus:v3.16.0" in dockerfile
     assert "--storage.tsdb.retention.size=${PROMETHEUS_RETENTION_SIZE:-64GB}" in command
     assert "--storage.tsdb.wal-compression" in command
 
