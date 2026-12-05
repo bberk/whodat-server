@@ -6,7 +6,9 @@ import { FinalPlaceBadge } from "./FinalPlaceBadge";
 import {
   formatPoints,
   formatRecord,
+  formatSeedRange,
   formatVP,
+  seedRangeDescription,
   vpTone,
   vpToneClass,
   weeklyVpTone,
@@ -35,6 +37,8 @@ export interface StandingsTableProps {
   projectedWeek?: number | null;
   /** Provider-projected points per team for the active week, keyed by team id. */
   projectedPointsByTeam?: ReadonlyMap<number, string>;
+  /** Show the unsortable possible seed-range column (overall standings only). */
+  showSeedRange?: boolean;
   showTies: boolean;
   selectedTeamId: number | null;
   onSelectTeam: (teamId: number) => void;
@@ -84,9 +88,10 @@ function sortValueFor(row: StandingsRow, key: string, weeks: readonly number[]):
  * rows). Wide content scrolls inside its own region with the rank and team columns pinned; the
  * team cell is a button so selecting a team is keyboard operable.
  *
- * Season VP, the record, points for, and each weekly VP column are sortable. Team, owner, and rank
- * are not: identity columns keep the API's rank order, and the rank value never changes when the
- * client sorts. Division tables pass no `weeks`, so they never render weekly VP columns.
+ * Season VP, the record, points for, and each weekly VP column are sortable. Team, owner, rank,
+ * and seed range are not: identity columns keep the API's rank order, and the rank value never
+ * changes when the client sorts. Division tables pass no `weeks` or `showSeedRange`, so they keep
+ * overall-only detail off their columns.
  *
  * Pinned cells carry an opaque theme token (never `bg-inherit`), so scrolled content cannot show
  * through the rank and team columns in either theme.
@@ -98,6 +103,7 @@ export function StandingsTable({
   weeks,
   projectedWeek = null,
   projectedPointsByTeam,
+  showSeedRange = false,
   showTies,
   selectedTeamId,
   onSelectTeam,
@@ -159,6 +165,11 @@ export function StandingsTable({
                 initialDirection="desc"
                 className={headCell}
               />
+              {showSeedRange ? (
+                <th scope="col" className={`${headCell} text-right`}>
+                  Seed range
+                </th>
+              ) : null}
               {projectedPointsByTeam !== undefined ? (
                 <th scope="col" className={headCell}>
                   {projectedWeek === null ? "Proj. pts" : `W${projectedWeek} pts`}
@@ -240,6 +251,14 @@ export function StandingsTable({
                   <td className={`${numCell} ${BODY_CELL_DIVIDER} text-ink-subtle`}>
                     {formatPoints(row.points_for)}
                   </td>
+                  {showSeedRange ? (
+                    <td
+                      className={`${numCell} ${BODY_CELL_DIVIDER} text-ink-subtle`}
+                      title={seedRangeDescription(row.seed_range)}
+                    >
+                      {formatSeedRange(row.seed_range)}
+                    </td>
+                  ) : null}
                   {projectedPointsByTeam !== undefined ? (
                     <td
                       className={`${numCell} ${BODY_CELL_DIVIDER} tabular-nums text-ink-muted ${

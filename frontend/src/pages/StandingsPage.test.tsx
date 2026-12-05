@@ -680,4 +680,60 @@ describe("StandingsPage", () => {
       screen.getByText(/projected results are unavailable \(projections_not_synced\)/i),
     ).toBeInTheDocument();
   });
+
+  it("shows Seed range only on the overall table once at least one team has a narrowed range", async () => {
+    readyFetch();
+    const firstRender = renderPage();
+    const overallDefault = await screen.findByRole("table", { name: /overall 2026 standings/i });
+    expect(
+      within(overallDefault).queryByRole("columnheader", { name: "Seed range" }),
+    ).not.toBeInTheDocument();
+    firstRender.unmount();
+
+    const liveOverall = standingsResponse.overall.map((row, index) => ({
+      ...row,
+      seed_range:
+        index === 0 ? { min: 1, max: 1 } : index === 3 ? { min: 3, max: 6 } : { min: 1, max: 6 },
+    }));
+    const liveStandings: StandingsResponse = {
+      ...standingsResponse,
+      overall: liveOverall,
+      divisions: standingsResponse.divisions.map((division) => ({
+        ...division,
+        standings: liveOverall.filter((row) => row.division === division.name),
+      })),
+    };
+    mockFetch((url) => {
+      const path = requestPath(url);
+      if (path.endsWith("/standings")) {
+        return jsonResponse(liveStandings);
+      }
+      if (path.endsWith("/vp-history")) {
+        return jsonResponse(historyResponse);
+      }
+      if (path.endsWith("/wapdate")) {
+        return jsonResponse(wapdateResponse);
+      }
+      if (path.endsWith("/playoff-odds")) {
+        return jsonResponse(playoffOddsResponse);
+      }
+      return errorResponse(404, { code: "not_found", message: "Not found" });
+    });
+
+    renderPage();
+    const overall = await screen.findByRole("table", { name: /overall 2026 standings/i });
+    const seedHeader = within(overall).getByRole("columnheader", { name: "Seed range" });
+    expect(seedHeader).toBeInTheDocument();
+    expect(seedHeader).not.toHaveAttribute("aria-sort");
+    expect(within(overall).getByText("3-6")).toBeInTheDocument();
+
+    const east = screen.getByRole("table", { name: /east division standings/i });
+    const west = screen.getByRole("table", { name: /west division standings/i });
+    expect(
+      within(east).queryByRole("columnheader", { name: "Seed range" }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(west).queryByRole("columnheader", { name: "Seed range" }),
+    ).not.toBeInTheDocument();
+  });
 });

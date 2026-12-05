@@ -1708,6 +1708,25 @@
         "title": "SeasonsResponse",
         "type": "object"
       },
+      "SeedRangeResponse": {
+        "description": "Inclusive range of playoff seeds [min, max] still mathematically reachable.",
+        "properties": {
+          "max": {
+            "title": "Max",
+            "type": "integer"
+          },
+          "min": {
+            "title": "Min",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "min",
+          "max"
+        ],
+        "title": "SeedRangeResponse",
+        "type": "object"
+      },
       "SignupLeague": {
         "description": "The league granted by a member invite, with no membership or credential material.",
         "properties": {
@@ -1941,6 +1960,16 @@
           "rank": {
             "title": "Rank",
             "type": "integer"
+          },
+          "seed_range": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SeedRangeResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "team_id": {
             "title": "Team Id",
