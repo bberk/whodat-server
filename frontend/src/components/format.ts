@@ -1,4 +1,4 @@
-import type { ProbabilityInterval, SeedRangeResponse } from "../api/types";
+import type { ProbabilityInterval } from "../api/types";
 
 /**
  * Display formatting helpers for the standings UI, Elo ratings, records, and odds.
@@ -220,22 +220,43 @@ export function probabilityDescription(label: string, probability: ProbabilityIn
   )} to ${spokenPercent(probability.high)}`;
 }
 
-/** Display string for a team's possible playoff seed range ("1" when locked, "3-6" otherwise). */
-export function formatSeedRange(range: SeedRangeResponse | null | undefined): string {
-  if (range === null || range === undefined) {
-    return "—";
+/** Group sorted unique seed numbers into contiguous [start, end] runs. */
+function seedRuns(possibleSeeds: readonly number[]): Array<{ start: number; end: number }> {
+  const sorted = [...new Set(possibleSeeds)].sort((left, right) => left - right);
+  const runs: Array<{ start: number; end: number }> = [];
+  for (const seed of sorted) {
+    const last = runs[runs.length - 1];
+    if (last !== undefined && seed === last.end + 1) {
+      last.end = seed;
+    } else {
+      runs.push({ start: seed, end: seed });
+    }
   }
-  return range.min === range.max ? String(range.min) : `${range.min}-${range.max}`;
+  return runs;
 }
 
-/** Tooltip text describing a team's possible seed range. */
+/** Display string for a team's possible playoff seeds ("1", "3-6", or "1, 3-4"). */
+export function formatSeedRange(possibleSeeds: readonly number[] | null | undefined): string {
+  if (possibleSeeds === null || possibleSeeds === undefined || possibleSeeds.length === 0) {
+    return "—";
+  }
+  return seedRuns(possibleSeeds)
+    .map(({ start, end }) => (start === end ? String(start) : `${start}-${end}`))
+    .join(", ");
+}
+
+/** Tooltip text describing a team's possible playoff seeds. */
 export function seedRangeDescription(
-  range: SeedRangeResponse | null | undefined,
+  possibleSeeds: readonly number[] | null | undefined,
 ): string | undefined {
-  if (range === null || range === undefined) {
+  if (possibleSeeds === null || possibleSeeds === undefined || possibleSeeds.length === 0) {
     return undefined;
   }
-  return range.min === range.max
-    ? `Locked at seed ${range.min}`
-    : `Possible seeds ${range.min} to ${range.max}`;
+  const runs = seedRuns(possibleSeeds);
+  if (runs.length === 1 && runs[0].start === runs[0].end) {
+    return `Locked at seed ${runs[0].start}`;
+  }
+  return `Possible seeds ${runs
+    .map(({ start, end }) => (start === end ? String(start) : `${start} to ${end}`))
+    .join(", ")}`;
 }

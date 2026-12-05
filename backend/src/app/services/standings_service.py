@@ -29,7 +29,6 @@ from app.domain.clinch import (
     ClinchStatus,
     ClinchTeam,
     PlayoffOutcome,
-    SeedRange,
     compute_playoff_outcomes,
 )
 from app.domain.predictions import (
@@ -66,7 +65,6 @@ __all__ = [
     "SeasonNotCurrentError",
     "SeasonNotFoundError",
     "SeasonSettingsError",
-    "SeedRange",
     "StandingRow",
     "Standings",
     "StandingsService",
@@ -161,7 +159,7 @@ class StandingRow:
     clinch: ClinchStatus | None
     final_standing: int | None
     weekly_h2h_vp: tuple[Fraction, ...] = ()
-    seed_range: SeedRange | None = None
+    possible_seeds: tuple[int, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -351,7 +349,7 @@ class StandingsService:
                     weekly_vp=aggregate.weekly_vp[ranked.team_id],
                     weekly_h2h_vp=aggregate.weekly_h2h_vp[ranked.team_id],
                     clinch=outcome.clinch,
-                    seed_range=outcome.seed_range,
+                    possible_seeds=outcome.possible_seeds,
                     final_standing=team.final_standing,
                 )
             )
@@ -759,7 +757,7 @@ class StandingsService:
             ):
                 if matchup.is_playoff:
                     return {
-                        team.id: PlayoffOutcome(clinch=None, seed_range=None)
+                        team.id: PlayoffOutcome(clinch=None, possible_seeds=None)
                         for team in context.teams
                     }
                 remaining_matchups.append(

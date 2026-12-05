@@ -275,10 +275,7 @@ def test_AC_PC_11_future_h2h_pairings_drive_live_standings_statuses(
         "Charlie": "X",
         "Delta": "E",
     }
-    assert {
-        name: (row.seed_range.min_seed, row.seed_range.max_seed) if row.seed_range else None
-        for name, row in rows.items()
-    } == {
+    assert {name: row.possible_seeds for name, row in rows.items()} == {
         "Alpha": (3, 4),
         "Bravo": (1, 2),
         "Charlie": (1, 2),

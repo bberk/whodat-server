@@ -117,7 +117,7 @@ export function StandingsPage() {
   const teamStyles = bundle === null ? EMPTY_STYLES : seriesIndexByTeamId(bundle.history);
   const showTies = bundle === null ? false : seasonHasHeadToHeadTies(bundle.standings.overall);
   const showSeedRange =
-    bundle !== null && bundle.standings.overall.some((row) => row.seed_range != null);
+    bundle !== null && bundle.standings.overall.some((row) => row.possible_seeds != null);
   const currentSeason = latestSeason(seasons);
   const showPlayoffOdds = currentSeason !== null && season === currentSeason;
   const activeWeek = bundle === null ? null : bundle.standings.active_week;

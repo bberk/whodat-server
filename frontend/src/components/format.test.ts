@@ -191,14 +191,20 @@ describe("probability formatters", () => {
 });
 
 describe("seed range formatters", () => {
-  it("formats locked seeds as one number, ranges with a hyphen, and null as em dash", () => {
+  it("formats locked seeds, contiguous ranges, disjoint runs like 1, 3-4, and nullish values", () => {
     expect(formatSeedRange(null)).toBe("—");
     expect(formatSeedRange(undefined)).toBe("—");
-    expect(formatSeedRange({ min: 1, max: 1 })).toBe("1");
-    expect(formatSeedRange({ min: 3, max: 6 })).toBe("3-6");
+    expect(formatSeedRange([])).toBe("—");
+    expect(formatSeedRange([1])).toBe("1");
+    expect(formatSeedRange([3, 4, 5, 6])).toBe("3-6");
+    expect(formatSeedRange([1, 3, 4])).toBe("1, 3-4");
+    expect(formatSeedRange([4, 1, 2, 4])).toBe("1-2, 4");
 
     expect(seedRangeDescription(null)).toBeUndefined();
-    expect(seedRangeDescription({ min: 1, max: 1 })).toBe("Locked at seed 1");
-    expect(seedRangeDescription({ min: 3, max: 6 })).toBe("Possible seeds 3 to 6");
+    expect(seedRangeDescription(undefined)).toBeUndefined();
+    expect(seedRangeDescription([])).toBeUndefined();
+    expect(seedRangeDescription([1])).toBe("Locked at seed 1");
+    expect(seedRangeDescription([3, 4, 5, 6])).toBe("Possible seeds 3 to 6");
+    expect(seedRangeDescription([1, 3, 4])).toBe("Possible seeds 1, 3 to 4");
   });
 });
