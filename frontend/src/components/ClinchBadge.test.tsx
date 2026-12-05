@@ -15,6 +15,19 @@ describe("ClinchBadge", () => {
     expect(screen.getByRole("img", { name: "X — clinched playoff berth" })).toBeInTheDocument();
     rerender(<ClinchBadge status="E" />);
     expect(screen.getByRole("img", { name: "E — eliminated" })).toBeInTheDocument();
+
+    rerender(<ClinchBadge status="Z*" />);
+    expect(
+      screen.getByRole("img", { name: "Z* — top seed, clinched first-round bye" }),
+    ).toHaveTextContent("Z*");
+    rerender(<ClinchBadge status="Y*" />);
+    expect(
+      screen.getByRole("img", { name: "Y* — division winner, clinched first-round bye" }),
+    ).toHaveTextContent("Y*");
+    rerender(<ClinchBadge status="X*" />);
+    expect(
+      screen.getByRole("img", { name: "X* — clinched playoff berth, clinched first-round bye" }),
+    ).toHaveTextContent("X*");
   });
 
   it("renders nothing when a team has no proven designation", () => {
@@ -29,5 +42,6 @@ describe("ClinchBadge", () => {
     expect(legend).toHaveTextContent("Y — division winner");
     expect(legend).toHaveTextContent("X — clinched playoff berth");
     expect(legend).toHaveTextContent("E — eliminated");
+    expect(legend).toHaveTextContent("* — clinched first-round bye");
   });
 });

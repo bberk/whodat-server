@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 from typing import Literal
 
-type ClinchStatus = Literal["X", "Y", "Z", "E"]
+type ClinchStatus = Literal["X", "X*", "Y", "Y*", "Z", "Z*", "E"]
 
 _DEFAULT_NODE_CAP = 5_000
 _OUTCOMES = (
@@ -68,19 +68,23 @@ def compute_clinch_statuses(
     regular_season_length: int,
     playoff_team_count: int | None,
     cup_week: int | None,
+    bye_count: int | None = None,
     node_cap: int = _DEFAULT_NODE_CAP,
 ) -> dict[int, ClinchStatus | None]:
     """Return each team's proven playoff designation, or None when it is not proven.
 
     No calculation is attempted with more than four unfinished regular-season weeks. Every
     unfinished week must contain every team exactly once (including explicit byes), and completed
-    weeks must be a duplicate-free subset of the season. Two named divisions receive the top two
-    seeds; zero or one division uses ordinary overall seeding. Other division shapes, invalid
-    settings, and exhausted node budgets conservatively produce no designation.
+    weeks must be a duplicate-free subset of the season. With two or more named divisions, division
+    winners receive seeds 1..D ahead of remaining teams; zero or one division uses overall seeding.
+    Invalid settings, partial division metadata, and exhausted node budgets conservatively produce
+    no designation.
 
-    Z means a guaranteed top seed, Y a guaranteed division winner without a guaranteed top seed,
-    X any other guaranteed berth, and E no possible berth. Search is deterministic and performs
-    no I/O. The node cap is per team; other teams keep any independently proven designations.
+    Z means a locked #1 seed, Y a locked division winner (without locking #1, D >= 2), X any other
+    locked playoff berth, and E eliminated. A ``*`` suffix (Z*, Y*, X*) marks a locked first-round
+    bye (top ``bye_count`` seeds, inferred from ``playoff_team_count`` when omitted). Search is
+    deterministic and performs no I/O. The node cap is per team; other teams keep any independently
+    proven designations.
     """
     outcomes = compute_playoff_outcomes(
         teams,
@@ -89,6 +93,7 @@ def compute_clinch_statuses(
         regular_season_length=regular_season_length,
         playoff_team_count=playoff_team_count,
         cup_week=cup_week,
+        bye_count=bye_count,
         node_cap=node_cap,
     )
     return {team_id: outcome.clinch for team_id, outcome in outcomes.items()}
@@ -102,16 +107,17 @@ def compute_playoff_outcomes(
     regular_season_length: int,
     playoff_team_count: int | None,
     cup_week: int | None,
+    bye_count: int | None = None,
     node_cap: int = _DEFAULT_NODE_CAP,
 ) -> dict[int, PlayoffOutcome]:
     """Compute proven clinch designations and possible playoff seeds for every team.
 
-    Possible seeds use the league's playoff seeding order (division winners first in a
-    two-division league, then remaining teams by VP and wins without points for). Cheap root
-    bounds run once past the regular season's halfway point (or in the final four weeks for short
-    seasons), full H2H enumeration runs only with four or fewer weeks left, and possible seeds
-    are withheld once the regular season is complete or while every team can still finish in
-    every spot (1..N).
+    Possible seeds use the league's playoff seeding order (all ``D`` division winners seeded
+    ``1..D`` ahead of remaining teams ``D+1..N`` when ``D >= 2``, or overall ``1..N`` otherwise,
+    ordered by VP then wins without points for). Cheap root bounds run once past the regular
+    season's halfway point (or in the final four weeks for short seasons), full H2H enumeration
+    runs only with four or fewer weeks left, and possible seeds are withheld once the regular
+    season is complete or while every team can still finish in every spot (1..N).
     """
     result: dict[int, PlayoffOutcome] = {
         team.team_id: PlayoffOutcome(clinch=None, possible_seeds=None) for team in teams
@@ -148,13 +154,17 @@ def compute_playoff_outcomes(
         return result
 
     division_names = frozenset(team.division for team in teams if team.division is not None)
-    all_divisions = frozenset(team.division for team in teams)
-    if len(division_names) > 2 or (len(division_names) == 1 and len(all_divisions) != 1):
+    division_count = len(division_names)
+    if division_count >= 1 and any(team.division is None for team in teams):
         return result
-    two_divisions = len(division_names) == 2
-    if (two_divisions and (None in all_divisions or playoff_team_count < 2)) or (
-        not two_divisions and len(all_divisions) != 1
-    ):
+    if division_count >= 2 and playoff_team_count < division_count:
+        return result
+    resolved_byes = _resolve_bye_count(
+        bye_count,
+        playoff_team_count=playoff_team_count,
+        division_count=division_count,
+    )
+    if resolved_byes is None:
         return result
     if not _valid_schedule(remaining_matchups, remaining_weeks, team_ids):
         return result
@@ -183,7 +193,8 @@ def compute_playoff_outcomes(
             candidate=candidate,
             remaining_week_count=remaining_count,
             playoff_team_count=playoff_team_count,
-            two_divisions=two_divisions,
+            division_count=division_count,
+            bye_count=resolved_byes,
             node_cap=node_cap,
         )
         clinch, seed_mask = search.run(
@@ -210,6 +221,25 @@ def _positive_int(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value > 0
 
 
+def _resolve_bye_count(
+    bye_count: int | None,
+    *,
+    playoff_team_count: int,
+    division_count: int,
+) -> int | None:
+    """Validate an explicit bye count or derive it from playoff_team_count and division count."""
+    max_byes = division_count if division_count >= 2 else min(2, playoff_team_count)
+    if bye_count is not None:
+        if isinstance(bye_count, bool) or not isinstance(bye_count, int):
+            return None
+        if bye_count < 0 or bye_count > playoff_team_count or bye_count > max_byes:
+            return None
+        return bye_count
+    bracket_size = 1 << (playoff_team_count - 1).bit_length()
+    bracket_byes = max(0, bracket_size - playoff_team_count)
+    return min(max_byes, bracket_byes)
+
+
 def _range_mask(low_seed: int, high_seed: int) -> int:
     """Return a 1-indexed bitmask covering inclusive seeds [low_seed, high_seed]."""
     return ((1 << (high_seed - low_seed + 1)) - 1) << (low_seed - 1)
@@ -231,16 +261,21 @@ def _clip_for_clinch(
     *,
     clinch: ClinchStatus | None,
     playoff_team_count: int,
+    division_count: int,
+    bye_count: int,
 ) -> int:
     """Keep fallback root masks aligned with any badge proven by clinch-only search."""
+    if clinch is None:
+        return seed_mask
+    if clinch.endswith("*"):
+        return seed_mask & _range_mask(1, bye_count)
     if clinch == "Y":
-        return seed_mask & 0b11
+        return seed_mask & _range_mask(1, division_count)
     playoff_mask = _range_mask(1, playoff_team_count)
     if clinch == "X":
         return seed_mask & playoff_mask
-    if clinch == "E":
-        return seed_mask & ~playoff_mask
-    return seed_mask
+    # Remaining fallback badge is "E" ("Z" requires node_mask == 1 and settles <= seed_mask).
+    return seed_mask & ~playoff_mask
 
 
 def _valid_schedule(
@@ -276,7 +311,8 @@ class _CandidateSearch:
         candidate: int,
         remaining_week_count: int,
         playoff_team_count: int,
-        two_divisions: bool,
+        division_count: int,
+        bye_count: int,
         node_cap: int,
     ) -> None:
         self._teams = teams
@@ -291,7 +327,8 @@ class _CandidateSearch:
         self._candidate = candidate
         self._remaining_week_count = remaining_week_count
         self._playoff_team_count = playoff_team_count
-        self._two_divisions = two_divisions
+        self._division_count = division_count
+        self._bye_count = bye_count
         self._node_cap = node_cap
         self._index = {team.team_id: index for index, team in enumerate(teams)}
         candidate_div = teams[candidate].division
@@ -300,9 +337,11 @@ class _CandidateSearch:
             for index, team in enumerate(teams)
             if team.division == candidate_div and index != candidate
         )
-        self._other_div = tuple(
-            index for index, team in enumerate(teams) if team.division != candidate_div
-        )
+        other_divs: dict[str | None, list[int]] = {}
+        for index, team in enumerate(teams):
+            if team.division != candidate_div:
+                other_divs.setdefault(team.division, []).append(index)
+        self._other_div_groups = tuple(tuple(indices) for indices in other_divs.values())
         self._initial_unplayed = [0] * len(teams)
         for game in self._games:
             self._initial_unplayed[self._index[game.home]] += 1
@@ -318,7 +357,8 @@ class _CandidateSearch:
         self._seed_mask = 0
         self._possible_playoff = False
         self._all_playoff = True
-        self._all_division = True
+        self._all_division = self._division_count >= 2
+        self._all_bye = self._bye_count > 0
         self._all_top = True
 
     def run(
@@ -346,21 +386,24 @@ class _CandidateSearch:
                 root_mask,
                 clinch=clinch,
                 playoff_team_count=self._playoff_team_count,
+                division_count=self._division_count,
+                bye_count=self._bye_count,
             )
 
         return self._clinch_from_seed_mask(self._seed_mask), self._seed_mask
 
     def _clinch_from_seed_mask(self, seed_mask: int) -> ClinchStatus | None:
-        """Map exact conservative achievable seed mask to Z/Y/X/E."""
+        """Map exact conservative achievable seed mask to Z/Y/X/E (with * for locked bye)."""
         playoff_mask = _range_mask(1, self._playoff_team_count)
         if (seed_mask & playoff_mask) == 0:
             return "E"
-        if seed_mask == 1:
-            return "Z"
-        if self._two_divisions and (seed_mask & ~0b11) == 0:
-            return "Y"
-        if (seed_mask & ~playoff_mask) == 0:
-            return "X"
+        max_seed = seed_mask.bit_length()
+        if max_seed == 1:
+            return "Z*" if self._bye_count > 0 else "Z"
+        if self._division_count >= 2 and max_seed <= self._division_count:
+            return "Y*" if max_seed <= self._bye_count else "Y"
+        if max_seed <= self._playoff_team_count:
+            return "X*" if max_seed <= self._bye_count else "X"
         return None
 
     def _run_clinch_only(self) -> ClinchStatus | None:
@@ -373,11 +416,11 @@ class _CandidateSearch:
         if not self._possible_playoff:
             return "E"
         if self._all_top:  # pragma: no cover - AC-PC-09: Z proves in <= seed_mask nodes
-            return "Z"
-        if self._two_divisions and self._all_division:
-            return "Y"
+            return "Z*" if self._bye_count > 0 else "Z"
+        if self._division_count >= 2 and self._all_division:
+            return "Y*" if self._all_bye else "Y"
         if self._all_playoff:
-            return "X"
+            return "X*" if self._all_bye else "X"
         return None
 
     def _visit_seed_mask(self, game_index: int) -> None:
@@ -423,7 +466,8 @@ class _CandidateSearch:
         node_mask = self._possible_mask(low, high)
         worst_max = node_mask.bit_length()
         definite_playoff = worst_max <= self._playoff_team_count
-        division_winner = worst_max <= 2
+        division_winner = self._division_count >= 2 and worst_max <= self._division_count
+        bye_locked = worst_max <= self._bye_count
         top_seed = worst_max == 1
         if definite_playoff:
             self._possible_playoff = True
@@ -435,21 +479,24 @@ class _CandidateSearch:
             if not best_possible:
                 self._all_playoff = False
                 self._all_division = False
+                self._all_bye = False
                 self._all_top = False
 
         if game_index == len(self._games):
             self._all_playoff = self._all_playoff and definite_playoff
             self._all_division = self._all_division and division_winner
+            self._all_bye = self._all_bye and bye_locked
             self._all_top = self._all_top and top_seed
             if best_possible is not None:
                 self._possible_playoff = best_possible
             return
 
         needs_playoff = self._all_playoff and not definite_playoff
-        needs_division = self._two_divisions and self._all_division and not division_winner
+        needs_division = self._division_count >= 2 and self._all_division and not division_winner
+        needs_bye = self._all_bye and not bye_locked
         needs_top = self._all_top and not top_seed
         needs_possible = not self._possible_playoff and bool(best_possible)
-        if not (needs_playoff or needs_division or needs_top or needs_possible):
+        if not (needs_playoff or needs_division or needs_bye or needs_top or needs_possible):
             return
 
         game = self._games[game_index]
@@ -469,7 +516,8 @@ class _CandidateSearch:
             self._h2h_wins[away] -= away_win
             still_needed = (
                 (self._all_playoff and not definite_playoff)
-                or (self._two_divisions and self._all_division and not division_winner)
+                or (self._division_count >= 2 and self._all_division and not division_winner)
+                or (self._all_bye and not bye_locked)
                 or (self._all_top and not top_seed)
                 or (not self._possible_playoff and bool(best_possible))
             )
@@ -480,7 +528,7 @@ class _CandidateSearch:
 
     def _resolved_unknown(self) -> bool:
         """Stop once a possible berth and no possible clinch make the result definitely None."""
-        division_open = self._two_divisions and self._all_division
+        division_open = self._division_count >= 2 and self._all_division
         return (
             self._possible_playoff
             and not self._all_top
@@ -515,8 +563,8 @@ class _CandidateSearch:
         high: Sequence[tuple[Fraction, int]],
     ) -> int:
         """Return a 1-indexed bitmask of seeds achievable under independent [low, high] keys."""
-        if self._two_divisions:
-            return self._possible_mask_two_divisions(low, high)
+        if self._division_count >= 2:
+            return self._possible_mask_multi_division(low, high)
         c_low = low[self._candidate]
         c_high = high[self._candidate]
         greater = greater_or_equal = 0
@@ -529,45 +577,42 @@ class _CandidateSearch:
                 greater_or_equal += 1
         return _range_mask(greater + 1, greater_or_equal + 1)
 
-    def _possible_mask_two_divisions(
+    def _possible_mask_multi_division(
         self,
         low: Sequence[tuple[Fraction, int]],
         high: Sequence[tuple[Fraction, int]],
     ) -> int:
-        """Return achievable seeds in a two-division league without collapsing gaps like 1, 3-4."""
+        """Return achievable seeds with D >= 2 divisions (winners 1..D, wildcards D+1..N)."""
         c_low = low[self._candidate]
         c_high = high[self._candidate]
-        other_low_max = max(low[index] for index in self._other_div)
-        other_high_max = max(high[index] for index in self._other_div)
-
-        if not self._own_opps:
-            mask = 0
-            if c_high >= other_low_max:
-                mask |= 1
-            if c_low <= other_high_max:
-                mask |= 2
-            return mask
-
-        own_low_max = max(low[index] for index in self._own_opps)
-        own_high_max = max(high[index] for index in self._own_opps)
+        other_low_maxes = [max(low[index] for index in group) for group in self._other_div_groups]
+        other_high_maxes = [max(high[index] for index in group) for group in self._other_div_groups]
 
         mask = 0
-        if c_high >= own_low_max and c_high >= other_low_max:
-            mask |= 1
-        if max(c_low, own_low_max) <= min(c_high, other_high_max):
-            mask |= 2
+        own_low_max = max((low[index] for index in self._own_opps), default=None)
+        own_high_max = max((high[index] for index in self._own_opps), default=None)
 
-        if own_high_max >= c_low:
+        if own_low_max is None or c_high >= own_low_max:
+            c_div_low = c_low if own_low_max is None else max(c_low, own_low_max)
+            always_ahead = sum(1 for lo in other_low_maxes if lo > c_high)
+            can_beat = sum(1 for hi in other_high_maxes if hi >= c_div_low)
+            mask |= _range_mask(1 + always_ahead, 1 + can_beat)
+
+        if own_high_max is not None and own_high_max >= c_low:
             c_wc_high = min(c_high, own_high_max)
-            own_greater = sum(1 for index in self._own_opps if low[index] > c_wc_high)
-            other_greater = sum(1 for index in self._other_div if low[index] > c_wc_high)
-            min_wc = 3 + max(0, own_greater - 1) + max(0, other_greater - 1)
-            all_ge = sum(
-                1
-                for index in range(len(self._teams))
-                if index != self._candidate and high[index] >= c_low
+            own_greater = max(0, sum(1 for index in self._own_opps if low[index] > c_wc_high) - 1)
+            other_greater = sum(
+                max(0, sum(1 for index in group if low[index] > c_wc_high) - 1)
+                for group in self._other_div_groups
             )
-            other_ge = 1 if other_high_max >= c_low else 0
-            mask |= _range_mask(min_wc, 2 + all_ge - other_ge)
+            min_wc = self._division_count + 1 + own_greater + other_greater
+
+            own_ge = max(0, sum(1 for index in self._own_opps if high[index] >= c_low) - 1)
+            other_ge = sum(
+                max(0, sum(1 for index in group if high[index] >= c_low) - 1)
+                for group in self._other_div_groups
+            )
+            max_wc = self._division_count + 1 + own_ge + other_ge
+            mask |= _range_mask(min_wc, max_wc)
 
         return mask

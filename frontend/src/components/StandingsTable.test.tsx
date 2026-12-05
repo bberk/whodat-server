@@ -111,6 +111,24 @@ describe("StandingsTable", () => {
     expect(screen.getAllByRole("img", { name: "X — clinched playoff berth" })).toHaveLength(2);
   });
 
+  it("renders bye-suffix clinch designations (*)", () => {
+    const byeRows = [
+      { ...rows[0], clinch: "Z*" as const },
+      { ...rows[1], clinch: "Y*" as const },
+      { ...rows[2], clinch: "X*" as const },
+    ];
+    renderTable({ rows: byeRows });
+    expect(
+      screen.getByRole("img", { name: "Z* — top seed, clinched first-round bye" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("img", { name: "Y* — division winner, clinched first-round bye" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("img", { name: "X* — clinched playoff berth, clinched first-round bye" }),
+    ).toBeInTheDocument();
+  });
+
   it("omits every badge for a team with no proven status or final place", () => {
     renderTable({ rows: [{ ...rows[0], clinch: null, final_standing: null }] });
     expect(screen.queryByRole("img")).not.toBeInTheDocument();

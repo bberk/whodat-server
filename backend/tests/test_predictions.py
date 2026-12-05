@@ -856,11 +856,12 @@ def test_AC_PO_10_proven_clinch_and_elimination_match_the_simulation(
 
     expected_count = 1 if outcome.iterations == 0 else outcome.iterations
     for team_id, status in statuses.items():
-        if status in {"X", "Y", "Z"}:
+        base_status = None if status is None else status.rstrip("*")
+        if base_status in {"X", "Y", "Z"}:
             assert counts[team_id].playoff_count == expected_count
-        elif status == "E":
+        elif base_status == "E":
             assert counts[team_id].playoff_count == 0
-        if status in {"Y", "Z"} and outcome.bye_count > 0:
+        if status is not None and status.endswith("*") and outcome.bye_count > 0:
             assert counts[team_id].bye_count == expected_count
 
 

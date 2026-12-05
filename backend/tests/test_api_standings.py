@@ -570,6 +570,52 @@ def test_standings_api_serializes_possible_seeds_for_live_season(
     }
 
 
+def test_standings_api_three_divisions_serializes_possible_seeds_and_bye_badges(
+    api_factory: Callable[[], Api],
+) -> None:
+    """A three-division, six-team-playoff season (2 byes) emits Z*, Y*, Y, X, and seeds."""
+    api = api_factory()
+
+    # Weekly scores: Alpha(130) > Charlie(90); Bravo(120) > Delta(110); Echo(100) > Foxtrot(50).
+    # Weekly VP: Alpha +3, Bravo +2, Delta +1, Echo +1, Charlie 0, Foxtrot -1.
+    def _week(week: int) -> list[MatchupDTO]:
+        return [
+            _matchup(week, "team-a", "130.00", "team-c", "90.00"),
+            _matchup(week, "team-b", "120.00", "team-d", "110.00"),
+            _matchup(week, "team-e", "100.00", "team-f", "50.00"),
+        ]
+
+    weeks: dict[int, list[MatchupDTO]] = {w: _week(w) for w in range(1, 6)}
+    weeks[6] = [
+        _scheduled_matchup(6, "team-a", "team-d"),
+        _scheduled_matchup(6, "team-b", "team-f"),
+        _scheduled_matchup(6, "team-e", "team-c"),
+    ]
+    league_id = _seed_league(
+        api,
+        team_specs=SIX_TEAMS,
+        weeks=weeks,
+        regular_season_length=6,
+        playoff_team_count=6,
+    )
+    _login(api, _create_user(api, "member3@example.com", league_id=league_id))
+
+    response = api.client.get(_standings_path(league_id))
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert {
+        row["team_name"]: (row["clinch"], row["possible_seeds"]) for row in payload["overall"]
+    } == {
+        "Alpha": ("Z*", [1]),
+        "Bravo": ("Y*", [2]),
+        "Echo": ("Y", [3]),
+        "Delta": ("X", [4]),
+        "Charlie": ("X", [5]),
+        "Foxtrot": ("X", [6]),
+    }
+
+
 # ---------------------------------------------------------------------------
 # AC-ST-06/07: overall rank ordering and division rows keeping the overall rank
 # ---------------------------------------------------------------------------

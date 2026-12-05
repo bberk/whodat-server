@@ -40,7 +40,7 @@ class StandingsRow(BaseModel):
     points_for: str
     weekly_vp: list[str]
     weekly_h2h_vp: list[str] = []
-    clinch: Literal["X", "Y", "Z", "E"] | None
+    clinch: Literal["X", "X*", "Y", "Y*", "Z", "Z*", "E"] | None
     #: Sorted 1-indexed achievable playoff seeds (representing the seed bitmask), or null if hidden.
     possible_seeds: list[int] | None = None
     #: Provider-reported final position including playoffs (1 = champion), or null until reported.
