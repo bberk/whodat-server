@@ -116,6 +116,8 @@ export function StandingsPage() {
   const series = bundle === null ? [] : buildHistorySeries(bundle.history);
   const teamStyles = bundle === null ? EMPTY_STYLES : seriesIndexByTeamId(bundle.history);
   const showTies = bundle === null ? false : seasonHasHeadToHeadTies(bundle.standings.overall);
+  const showSeedRange =
+    bundle !== null && bundle.standings.overall.some((row) => row.seed_range != null);
   const currentSeason = latestSeason(seasons);
   const showPlayoffOdds = currentSeason !== null && season === currentSeason;
   const activeWeek = bundle === null ? null : bundle.standings.active_week;
@@ -221,12 +223,15 @@ export function StandingsPage() {
               <FinalPlaceLegend />
             ) : null}
             <StandingsTable
-              caption={`Overall ${bundle.standings.season} standings: rank, team, final placing, playoff designation, owner, season victory points, head-to-head record, points for, and victory points for each counted week.`}
+              caption={`Overall ${bundle.standings.season} standings: rank, team, final placing, playoff designation, owner, season victory points, head-to-head record, points for${
+                showSeedRange ? ", possible seed range" : ""
+              }, and victory points for each counted week.`}
               ariaLabel="Overall standings, scrollable horizontally"
               rows={bundle.standings.overall}
               weeks={tableWeeks}
               projectedWeek={appliedProjectedWeek}
               projectedPointsByTeam={projectedPointsByTeam}
+              showSeedRange={showSeedRange}
               showTies={showTies}
               selectedTeamId={selectedTeamId}
               onSelectTeam={selectTeam}

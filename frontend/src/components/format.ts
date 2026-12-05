@@ -1,4 +1,4 @@
-import type { ProbabilityInterval } from "../api/types";
+import type { ProbabilityInterval, SeedRangeResponse } from "../api/types";
 
 /**
  * Display formatting helpers for the standings UI, Elo ratings, records, and odds.
@@ -218,4 +218,24 @@ export function probabilityDescription(label: string, probability: ProbabilityIn
   return `${label} ${spokenPercent(probability.probability)}, 95 percent interval ${spokenPercent(
     probability.low,
   )} to ${spokenPercent(probability.high)}`;
+}
+
+/** Display string for a team's possible playoff seed range ("1" when locked, "3-6" otherwise). */
+export function formatSeedRange(range: SeedRangeResponse | null | undefined): string {
+  if (range === null || range === undefined) {
+    return "—";
+  }
+  return range.min === range.max ? String(range.min) : `${range.min}-${range.max}`;
+}
+
+/** Tooltip text describing a team's possible seed range. */
+export function seedRangeDescription(
+  range: SeedRangeResponse | null | undefined,
+): string | undefined {
+  if (range === null || range === undefined) {
+    return undefined;
+  }
+  return range.min === range.max
+    ? `Locked at seed ${range.min}`
+    : `Possible seeds ${range.min} to ${range.max}`;
 }

@@ -25,6 +25,13 @@ from app.services.standings_service import Wapdate as ServiceWapdate
 _TWO_PLACES = Decimal("0.01")
 
 
+class SeedRangeResponse(BaseModel):
+    """Inclusive range of playoff seeds [min, max] still mathematically reachable."""
+
+    min: int
+    max: int
+
+
 class StandingsRow(BaseModel):
     """One team's overall standing as returned by the standings endpoint."""
 
@@ -41,6 +48,7 @@ class StandingsRow(BaseModel):
     weekly_vp: list[str]
     weekly_h2h_vp: list[str] = []
     clinch: Literal["X", "Y", "Z", "E"] | None
+    seed_range: SeedRangeResponse | None = None
     #: Provider-reported final position including playoffs (1 = champion), or null until reported.
     final_standing: int | None
 
@@ -193,6 +201,11 @@ def _row(row: ServiceStandingRow) -> StandingsRow:
         weekly_vp=[format_vp(value) for value in row.weekly_vp],
         weekly_h2h_vp=[format_vp(value) for value in row.weekly_h2h_vp],
         clinch=row.clinch,
+        seed_range=(
+            SeedRangeResponse(min=row.seed_range.min_seed, max=row.seed_range.max_seed)
+            if row.seed_range is not None
+            else None
+        ),
         final_standing=row.final_standing,
     )
 

@@ -85,6 +85,7 @@ GOLDEN_STANDINGS = json.loads(
           "weekly_vp": ["3", "3"],
           "weekly_h2h_vp": ["1", "1"],
           "clinch": null,
+          "seed_range": null,
           "final_standing": null
         },
         {
@@ -101,6 +102,7 @@ GOLDEN_STANDINGS = json.loads(
           "weekly_vp": ["2", "0"],
           "weekly_h2h_vp": ["1", "0"],
           "clinch": null,
+          "seed_range": null,
           "final_standing": null
         },
         {
@@ -117,6 +119,7 @@ GOLDEN_STANDINGS = json.loads(
           "weekly_vp": ["-1", "2"],
           "weekly_h2h_vp": ["0", "1"],
           "clinch": null,
+          "seed_range": null,
           "final_standing": null
         },
         {
@@ -133,6 +136,7 @@ GOLDEN_STANDINGS = json.loads(
           "weekly_vp": ["0", "-1"],
           "weekly_h2h_vp": ["0", "0"],
           "clinch": null,
+          "seed_range": null,
           "final_standing": null
         }
       ],
@@ -154,6 +158,7 @@ GOLDEN_STANDINGS = json.loads(
               "weekly_vp": ["3", "3"],
               "weekly_h2h_vp": ["1", "1"],
               "clinch": null,
+              "seed_range": null,
               "final_standing": null
             },
             {
@@ -170,6 +175,7 @@ GOLDEN_STANDINGS = json.loads(
               "weekly_vp": ["2", "0"],
               "weekly_h2h_vp": ["1", "0"],
               "clinch": null,
+              "seed_range": null,
               "final_standing": null
             }
           ]
@@ -191,6 +197,7 @@ GOLDEN_STANDINGS = json.loads(
               "weekly_vp": ["-1", "2"],
               "weekly_h2h_vp": ["0", "1"],
               "clinch": null,
+              "seed_range": null,
               "final_standing": null
             },
             {
@@ -207,6 +214,7 @@ GOLDEN_STANDINGS = json.loads(
               "weekly_vp": ["0", "-1"],
               "weekly_h2h_vp": ["0", "0"],
               "clinch": null,
+              "seed_range": null,
               "final_standing": null
             }
           ]
@@ -513,6 +521,52 @@ def test_AC_PC_11_standings_api_serializes_each_clinch_status(
         "Bravo": "X",
         "Delta": "Y",
         "Charlie": "X",
+    }
+    # Completed regular season hides seed_range on every row.
+    assert all(row["seed_range"] is None for row in payload["overall"])
+
+
+def test_standings_api_serializes_seed_range_for_live_season(
+    api_factory: Callable[[], Api],
+) -> None:
+    """An in-progress season with narrowed seeds serializes {min, max} on every row."""
+    api = api_factory()
+    weeks = _fixture_weeks()
+    weeks[3] = [
+        _scheduled_matchup(3, "team-a", "team-b"),
+        _scheduled_matchup(3, "team-c", "team-d"),
+    ]
+    league_id = _seed_league(
+        api,
+        team_specs=FOUR_TEAMS,
+        weeks=weeks,
+        regular_season_length=3,
+        playoff_team_count=2,
+    )
+    _login(api, _create_user(api, "member@example.com", league_id=league_id))
+
+    response = api.client.get(_standings_path(league_id))
+
+    assert response.status_code == 200
+    payload = response.json()
+    # Week 3: Alpha(6,2w) vs Bravo(2,1w) in East; Charlie(-1,0w) vs Delta(1,1w) in West.
+    # Bravo beating Alpha (5,2w vs 5,2w) lets Bravo win East (Alpha 1-3, Bravo 1-4);
+    # neither West team can catch the East winner for Seed 1 (Delta 2-4, Charlie 2-4).
+    assert {row["team_name"]: row["seed_range"] for row in payload["overall"]} == {
+        "Alpha": {"min": 1, "max": 3},
+        "Bravo": {"min": 1, "max": 4},
+        "Delta": {"min": 2, "max": 4},
+        "Charlie": {"min": 2, "max": 4},
+    }
+    assert {
+        row["team_name"]: row["seed_range"]
+        for division in payload["divisions"]
+        for row in division["standings"]
+    } == {
+        "Alpha": {"min": 1, "max": 3},
+        "Bravo": {"min": 1, "max": 4},
+        "Delta": {"min": 2, "max": 4},
+        "Charlie": {"min": 2, "max": 4},
     }
 
 
@@ -1093,3 +1147,64 @@ def test_AC_PW_03_projected_view_requires_membership(
     _login(api, _create_user(api, "outsider@example.com"))
     forbidden = api.client.get(f"{_standings_path(league_id)}?include_projected=true")
     assert forbidden.status_code == 404
+
+
+def test_projected_view_updates_and_completes_seed_range(
+    api_factory: Callable[[], Api],
+) -> None:
+    """Projected week updates seed ranges, and hides them when projecting the final week."""
+    api = api_factory()
+    league_id = _seed_league(
+        api,
+        team_specs=FOUR_TEAMS,
+        weeks={
+            1: [
+                _matchup(1, "team-a", "120.00", "team-d", "90.00"),
+                _matchup(1, "team-b", "110.00", "team-c", "100.00"),
+            ],
+            2: [
+                _scheduled_matchup(2, "team-a", "team-c"),
+                _scheduled_matchup(2, "team-b", "team-d"),
+            ],
+            3: [
+                _scheduled_matchup(3, "team-a", "team-b"),
+                _scheduled_matchup(3, "team-c", "team-d"),
+            ],
+        },
+        regular_season_length=3,
+        playoff_team_count=2,
+    )
+    _login(api, _create_user(api, "proj@example.com", league_id=league_id))
+    _seed_projections(
+        api,
+        league_id,
+        SEASON,
+        2,
+        {"team-a": "130.00", "team-b": "90.00", "team-c": "100.00", "team-d": "80.00"},
+    )
+
+    actual = api.client.get(_standings_path(league_id)).json()
+    projected = api.client.get(f"{_standings_path(league_id)}?include_projected=true").json()
+
+    # Week 1 only (2 remaining weeks): every team can still finish in 1..4, so seed_range is null.
+    assert {row["team_name"]: row["seed_range"] for row in actual["overall"]} == {
+        "Alpha": None,
+        "Bravo": None,
+        "Charlie": None,
+        "Delta": None,
+    }
+    # After projecting week 2: Alpha(6,2w), Bravo(3,2w), Charlie(1,0w), Delta(-2,0w), 1 week left.
+    # Alpha vs Bravo decides East (both 1-3); West winner cannot catch East winner (both 2-4).
+    assert {row["team_name"]: row["seed_range"] for row in projected["overall"]} == {
+        "Alpha": {"min": 1, "max": 3},
+        "Bravo": {"min": 1, "max": 3},
+        "Charlie": {"min": 2, "max": 4},
+        "Delta": {"min": 2, "max": 4},
+    }
+
+    # In the 2-week _projected_season fixture, projecting week 2 finishes the regular season
+    # under the projection, so seed_range becomes null while clinch badges populate.
+    fin_league, _ = _projected_season(api)
+    fin_projected = api.client.get(f"{_standings_path(fin_league)}?include_projected=true").json()
+    assert all(row["seed_range"] is None for row in fin_projected["overall"])
+    assert any(row["clinch"] is not None for row in fin_projected["overall"])

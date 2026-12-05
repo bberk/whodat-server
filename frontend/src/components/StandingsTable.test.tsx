@@ -252,6 +252,45 @@ describe("StandingsTable", () => {
     expect(wk1Zero.className).toContain("text-ink-faint");
     expect(wk2Neg.className).toContain("text-danger-ink-soft");
   });
+
+  it("renders an unsortable Seed range column only when enabled, formatting single seeds and ranges", () => {
+    const first = renderTable();
+    expect(screen.queryByRole("columnheader", { name: "Seed range" })).not.toBeInTheDocument();
+    first.unmount();
+
+    const withSeeds = rows.map((row, index) => ({
+      ...row,
+      seed_range: index === 0 ? { min: 1, max: 1 } : index === 3 ? { min: 3, max: 6 } : null,
+    }));
+    renderTable({ rows: withSeeds, showSeedRange: true });
+
+    const header = screen.getByRole("columnheader", { name: "Seed range" });
+    expect(header).toBeInTheDocument();
+    expect(header).not.toHaveAttribute("aria-sort");
+    expect(within(header).queryByRole("button")).not.toBeInTheDocument();
+
+    const headers = screen
+      .getAllByRole("columnheader")
+      .map((cell) => (cell.textContent ?? "").replace(/[↕▲▼]/g, "").trim());
+    expect(headers.slice(0, 7)).toEqual([
+      "#",
+      "Team",
+      "Owner",
+      "Season VP",
+      "W-L",
+      "Points for",
+      "Seed range",
+    ]);
+
+    const firstCells = within(dataRows()[0]).getAllByRole("cell");
+    expect(firstCells[5]).toHaveTextContent("1");
+    expect(firstCells[5]).toHaveAttribute("title", "Locked at seed 1");
+
+    const fourthCells = within(dataRows()[3]).getAllByRole("cell");
+    expect(fourthCells[5]).toHaveTextContent("3-6");
+    expect(fourthCells[5]).toHaveAttribute("title", "Possible seeds 3 to 6");
+    expect(within(dataRows()[1]).getAllByRole("cell")[5]).toHaveTextContent("—");
+  });
 });
 
 /** The body rows in render order, excluding the header row. */
