@@ -254,9 +254,9 @@ export function StandingsTable({
                   {showSeedRange ? (
                     <td
                       className={`${numCell} ${BODY_CELL_DIVIDER} text-ink-subtle`}
-                      title={seedRangeDescription(row.seed_range)}
+                      title={seedRangeDescription(row.possible_seeds)}
                     >
-                      {formatSeedRange(row.seed_range)}
+                      {formatSeedRange(row.possible_seeds)}
                     </td>
                   ) : null}
                   {projectedPointsByTeam !== undefined ? (

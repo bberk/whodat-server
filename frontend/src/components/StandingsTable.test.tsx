@@ -260,7 +260,7 @@ describe("StandingsTable", () => {
 
     const withSeeds = rows.map((row, index) => ({
       ...row,
-      seed_range: index === 0 ? { min: 1, max: 1 } : index === 3 ? { min: 3, max: 6 } : null,
+      possible_seeds: index === 0 ? [1] : index === 3 ? [1, 3, 4] : null,
     }));
     renderTable({ rows: withSeeds, showSeedRange: true });
 
@@ -287,8 +287,8 @@ describe("StandingsTable", () => {
     expect(firstCells[5]).toHaveAttribute("title", "Locked at seed 1");
 
     const fourthCells = within(dataRows()[3]).getAllByRole("cell");
-    expect(fourthCells[5]).toHaveTextContent("3-6");
-    expect(fourthCells[5]).toHaveAttribute("title", "Possible seeds 3 to 6");
+    expect(fourthCells[5]).toHaveTextContent("1, 3-4");
+    expect(fourthCells[5]).toHaveAttribute("title", "Possible seeds 1, 3 to 4");
     expect(within(dataRows()[1]).getAllByRole("cell")[5]).toHaveTextContent("—");
   });
 });

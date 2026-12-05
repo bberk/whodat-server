@@ -133,7 +133,7 @@ export const standingsResponse: StandingsResponse = {
       weekly_vp: ["2.5", "3", "3", "2.33"],
       weekly_h2h_vp: ["1", "1", "1", "1"],
       clinch: "Z",
-      seed_range: null,
+      possible_seeds: null,
       final_standing: 1,
     },
     {
@@ -150,7 +150,7 @@ export const standingsResponse: StandingsResponse = {
       weekly_vp: ["2.5", "2", "2", "2.33"],
       weekly_h2h_vp: ["1", "1", "1", "1"],
       clinch: "X",
-      seed_range: null,
+      possible_seeds: null,
       final_standing: 2,
     },
     {
@@ -167,7 +167,7 @@ export const standingsResponse: StandingsResponse = {
       weekly_vp: ["2", "1.5", "2", "0"],
       weekly_h2h_vp: ["1", "1", "1", "0"],
       clinch: "E",
-      seed_range: null,
+      possible_seeds: null,
       final_standing: 3,
     },
     {
@@ -184,7 +184,7 @@ export const standingsResponse: StandingsResponse = {
       weekly_vp: ["0", "0", "-0.5", "2.33"],
       weekly_h2h_vp: ["0", "0", "0", "1"],
       clinch: "X",
-      seed_range: null,
+      possible_seeds: null,
       final_standing: 4,
     },
     {
@@ -201,7 +201,7 @@ export const standingsResponse: StandingsResponse = {
       weekly_vp: ["0", "0.5", "0", "0"],
       weekly_h2h_vp: ["0", "0", "0", "0"],
       clinch: "Y",
-      seed_range: null,
+      possible_seeds: null,
       final_standing: 5,
     },
     {
@@ -218,7 +218,7 @@ export const standingsResponse: StandingsResponse = {
       weekly_vp: ["-1", "-1", "-0.5", "-1"],
       weekly_h2h_vp: ["0", "0", "0", "0"],
       clinch: "E",
-      seed_range: null,
+      possible_seeds: null,
       final_standing: 6,
     },
   ],

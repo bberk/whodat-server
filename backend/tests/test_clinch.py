@@ -13,7 +13,6 @@ from app.domain.clinch import (
     ClinchStatus,
     ClinchTeam,
     PlayoffOutcome,
-    SeedRange,
     compute_clinch_statuses,
     compute_playoff_outcomes,
 )
@@ -355,10 +354,10 @@ def test_seed_range_two_divisions_places_division_winners_before_wildcards() -> 
 
     outcomes = _outcomes(teams, matchups, regular_season_length=2, playoff_team_count=2)
 
-    assert outcomes[1] == PlayoffOutcome("Z", SeedRange(1, 1))
-    assert outcomes[2] == PlayoffOutcome("E", SeedRange(3, 3))
-    assert outcomes[3] == PlayoffOutcome("Y", SeedRange(2, 2))
-    assert outcomes[4] == PlayoffOutcome("E", SeedRange(4, 4))
+    assert outcomes[1] == PlayoffOutcome("Z", (1,))
+    assert outcomes[2] == PlayoffOutcome("E", (3,))
+    assert outcomes[3] == PlayoffOutcome("Y", (2,))
+    assert outcomes[4] == PlayoffOutcome("E", (4,))
 
 
 def test_seed_range_tied_division_winners_both_keep_1_to_2() -> None:
@@ -373,11 +372,80 @@ def test_seed_range_tied_division_winners_both_keep_1_to_2() -> None:
 
     outcomes = _outcomes(teams, matchups, regular_season_length=2, playoff_team_count=2)
 
-    # Team 1 best = 22 VP, Team 3 worst = 22 VP (same 4 wins) -> candidate_key == other_top!
-    assert outcomes[1] == PlayoffOutcome("Y", SeedRange(1, 2))
-    assert outcomes[3] == PlayoffOutcome("Y", SeedRange(1, 2))
-    assert outcomes[2] == PlayoffOutcome("E", SeedRange(3, 4))
-    assert outcomes[4] == PlayoffOutcome("E", SeedRange(3, 4))
+    # Team 1 best = 22 VP, Team 3 worst = 22 VP (same 4 wins) -> tied division winners.
+    assert outcomes[1] == PlayoffOutcome("Y", (1, 2))
+    assert outcomes[3] == PlayoffOutcome("Y", (1, 2))
+    assert outcomes[2] == PlayoffOutcome("E", (3, 4))
+    assert outcomes[4] == PlayoffOutcome("E", (3, 4))
+
+
+def test_possible_seeds_two_division_gap_keeps_1_and_3_to_4_without_2() -> None:
+    """Winning East secures seed 1 over weak West, while losing East drops to wildcards 3-4."""
+    # East: team 1 (12, 6w), team 2 (12, 6w), team 3 (11, 6w); West: team 4 (6, 3w), 5 (2, 0w).
+    # In week 2 (all byes), team 1 min is 11 and team 4 max is 8, so if team 1 wins East it is
+    # always seed 1; if team 2 wins East, team 4 takes seed 2 and team 1 lands in 3-4 -> (1, 3, 4).
+    teams = [
+        _team(1, 12, 6, "East"),
+        _team(2, 12, 6, "East"),
+        _team(3, 11, 6, "East"),
+        _team(4, 6, 3, "West"),
+        _team(5, 2, 0, "West"),
+    ]
+    matchups = [ClinchMatchup(2, team_id, None) for team_id in (1, 2, 3, 4, 5)]
+
+    outcomes = _outcomes(teams, matchups, regular_season_length=2, playoff_team_count=4)
+
+    assert outcomes[1] == PlayoffOutcome("X", (1, 3, 4))
+    assert outcomes[2] == PlayoffOutcome("X", (1, 3, 4))
+    assert outcomes[4] == PlayoffOutcome("Y", (2,))
+    assert outcomes[5] == PlayoffOutcome("E", (5,))
+
+
+def test_possible_seeds_keeps_seed_2_when_attainable_between_extremes() -> None:
+    """Seed 2 stays possible when intermediate non-H2H scores beat own but trail other."""
+    teams = [
+        _team(1, 10, 5, "East"),
+        _team(2, 10, 5, "East"),
+        _team(3, 10, 5, "West"),
+        _team(4, 2, 0, "West"),
+    ]
+    matchups = [ClinchMatchup(2, team_id, None) for team_id in (1, 2, 3, 4)]
+
+    outcomes = _outcomes(teams, matchups, regular_season_length=2, playoff_team_count=2)
+
+    assert outcomes[1] == PlayoffOutcome(None, (1, 2, 3))
+
+
+def test_possible_seeds_single_team_division_only_assigns_seeds_1_and_2() -> None:
+    """A sole member of one division always wins that division (seeds 1-2, never 3)."""
+    tied_teams = [
+        _team(1, 10, 2, "East"),
+        _team(2, 11, 2, "West"),
+        _team(3, 4, 0, "West"),
+    ]
+    matchups = [ClinchMatchup(2, team_id, None) for team_id in (1, 2, 3)]
+
+    tied = _outcomes(tied_teams, matchups, regular_season_length=2, playoff_team_count=2)
+    assert tied[1] == PlayoffOutcome("Y", (1, 2))
+    assert tied[2] == PlayoffOutcome("Y", (1, 2))
+    assert tied[3] == PlayoffOutcome("E", (3,))
+
+    # Team 1 behind West's minimum -> locked at seed 2; Team 1 ahead of West's maximum -> seed 1.
+    behind = _outcomes(
+        [_team(1, 5, 1, "East"), _team(2, 12, 2, "West"), _team(3, 0, 0, "West")],
+        matchups,
+        regular_season_length=2,
+        playoff_team_count=2,
+    )
+    assert behind[1] == PlayoffOutcome("Y", (2,))
+
+    ahead = _outcomes(
+        [_team(1, 20, 3, "East"), _team(2, 12, 2, "West"), _team(3, 0, 0, "West")],
+        matchups,
+        regular_season_length=2,
+        playoff_team_count=2,
+    )
+    assert ahead[1] == PlayoffOutcome("Z", (1,))
 
 
 def test_seed_range_ignores_points_for_when_vp_and_wins_tie() -> None:
@@ -387,10 +455,10 @@ def test_seed_range_ignores_points_for_when_vp_and_wins_tie() -> None:
 
     outcomes = _outcomes(teams, matchups, regular_season_length=2, playoff_team_count=2)
 
-    assert outcomes[1] == PlayoffOutcome("Z", SeedRange(1, 1))
-    assert outcomes[2] == PlayoffOutcome(None, SeedRange(2, 3))
-    assert outcomes[3] == PlayoffOutcome(None, SeedRange(2, 3))
-    assert outcomes[4] == PlayoffOutcome("E", SeedRange(4, 4))
+    assert outcomes[1] == PlayoffOutcome("Z", (1,))
+    assert outcomes[2] == PlayoffOutcome(None, (2, 3))
+    assert outcomes[3] == PlayoffOutcome(None, (2, 3))
+    assert outcomes[4] == PlayoffOutcome("E", (4,))
 
 
 def test_seed_range_hides_when_regular_season_is_complete() -> None:
@@ -416,17 +484,17 @@ def test_seed_range_hides_when_regular_season_is_complete() -> None:
         3: "Y",
         4: "E",
     }
-    assert all(outcome.seed_range is None for outcome in outcomes.values())
+    assert all(outcome.possible_seeds is None for outcome in outcomes.values())
 
 
 def test_seed_range_is_hidden_when_every_team_can_still_finish_in_all_spots() -> None:
-    """While every team has 1..N possible, seed_range is suppressed for everyone."""
+    """While every team has 1..N possible, possible_seeds is suppressed for everyone."""
     teams = [_team(1, 1, 0), _team(2, 0, 0), _team(3, 0, 0)]
     matchups = [ClinchMatchup(2, 1, 2), ClinchMatchup(2, 3, None)]
 
     outcomes = _outcomes(teams, matchups, regular_season_length=2, playoff_team_count=2)
 
-    assert all(outcome.seed_range is None for outcome in outcomes.values())
+    assert all(outcome.possible_seeds is None for outcome in outcomes.values())
 
 
 def test_seed_range_halfway_gate_and_cheap_bounds_before_final_four_weeks() -> None:
@@ -459,8 +527,8 @@ def test_seed_range_halfway_gate_and_cheap_bounds_before_final_four_weeks() -> N
     )
     assert all(outcome.clinch is None for outcome in past_halfway.values())
     # Team 1 min VP = 30 - 6 = 24; Team 4 max VP = -6 + 6*3 = 12 -> 1 cannot finish 4th, 4 != 1st.
-    assert past_halfway[1].seed_range == SeedRange(1, 3)
-    assert past_halfway[4].seed_range == SeedRange(2, 4)
+    assert past_halfway[1].possible_seeds == (1, 2, 3)
+    assert past_halfway[4].possible_seeds == (2, 3, 4)
 
 
 def test_seed_range_respects_direct_h2h_and_cup_week() -> None:
@@ -473,11 +541,11 @@ def test_seed_range_respects_direct_h2h_and_cup_week() -> None:
     normal = _outcomes(teams, matchups, regular_season_length=2, playoff_team_count=2)
     cup = _outcomes(teams, matchups, regular_season_length=2, playoff_team_count=2, cup_week=2)
 
-    assert normal[1].seed_range == SeedRange(1, 2)
-    assert normal[2].seed_range == SeedRange(1, 2)
+    assert normal[1].possible_seeds == (1, 2)
+    assert normal[2].possible_seeds == (1, 2)
     # In a cup week Team 2 can gain at most +2 (12 VP, 2 wins) and Team 1 loses at most -1 (11 VP).
-    assert cup[1].seed_range == SeedRange(1, 2)
-    assert cup[4].seed_range == SeedRange(4, 4)
+    assert cup[1].possible_seeds == (1, 2)
+    assert cup[4].possible_seeds == (4,)
 
 
 def test_seed_range_node_cap_falls_back_to_root_bounds_while_preserving_clinch() -> None:
@@ -515,7 +583,7 @@ def test_seed_range_node_cap_falls_back_to_root_bounds_while_preserving_clinch()
         node_cap=12,
     )
     assert capped_x[2].clinch == "X"
-    assert capped_x[2].seed_range == SeedRange(1, 4)
+    assert capped_x[2].possible_seeds == (1, 2, 3, 4)
 
     capped_e_u = _outcomes(
         teams,
@@ -526,9 +594,9 @@ def test_seed_range_node_cap_falls_back_to_root_bounds_while_preserving_clinch()
         node_cap=15,
     )
     assert capped_e_u[3].clinch is None
-    assert capped_e_u[5].clinch == "E"
+    assert capped_e_u[5] == PlayoffOutcome("E", (3, 4, 5, 6))
 
-    # Two-division Y fallback: seed_nodes=11 overflows node_cap=10 while clinch_only proves Y in 10.
+    # Two-division Y fallback: seed enumeration overflows node_cap=10 while clinch_only proves Y.
     y_teams = [
         _team(1, 13, 3, "East"),
         _team(2, 0, 0, "East"),
@@ -556,11 +624,11 @@ def test_seed_range_node_cap_falls_back_to_root_bounds_while_preserving_clinch()
         playoff_team_count=4,
         node_cap=10,
     )
-    assert capped_y[1] == PlayoffOutcome("Y", SeedRange(1, 2))
+    assert capped_y[1] == PlayoffOutcome("Y", (1, 2))
 
-    # Coupled H2H clinch=X where root bound is inconclusive (worst_max=6 > 4):
+    # Coupled H2H clinch=X where root bound is inconclusive:
     # teams 2..5 each have 2.5 VP and pair off (2v3, 4v5), so at most one per pair can pass
-    # team 1 (6 VP). seed_range takes 15 nodes while clinch_only finishes all 3 outcomes in 13.
+    # team 1 (6 VP). seed_mask takes 15 nodes while clinch_only finishes all 3 outcomes in 13.
     coupled_teams = [
         ClinchTeam(1, Fraction(6), 2, None),
         ClinchTeam(2, Fraction(5, 2), 0, None),
@@ -582,9 +650,9 @@ def test_seed_range_node_cap_falls_back_to_root_bounds_while_preserving_clinch()
         playoff_team_count=4,
         node_cap=14,
     )
-    assert coupled[1] == PlayoffOutcome("X", SeedRange(1, 6))
+    assert coupled[1] == PlayoffOutcome("X", (1, 2, 3, 4))
 
-    # Tiny node_cap=2 overflows both searches cleanly, returning clinch=None and sound root ranges.
+    # Tiny node_cap=2 overflows both searches cleanly, returning clinch=None and sound root masks.
     tiny_capped = _outcomes(
         teams,
         matchups,
@@ -593,58 +661,73 @@ def test_seed_range_node_cap_falls_back_to_root_bounds_while_preserving_clinch()
         playoff_team_count=2,
         node_cap=2,
     )
-    assert tiny_capped[3] == PlayoffOutcome(None, SeedRange(1, 6))
+    assert tiny_capped[3] == PlayoffOutcome(None, (1, 2, 3, 4, 5, 6))
 
 
-def _brute_force_evaluate(
-    keys: Sequence[tuple[Fraction, int]],
+def _bits_from_range(lo: int, hi: int) -> int:
+    mask = 0
+    for seed in range(lo, hi + 1):
+        mask |= 1 << (seed - 1)
+    return mask
+
+
+def _brute_force_evaluate_leaf(
+    low_keys: Sequence[tuple[Fraction, int]],
+    high_keys: Sequence[tuple[Fraction, int]],
     candidate: int,
     divisions: Sequence[str | None],
     two_divisions: bool,
-) -> tuple[int, int]:
-    """Reference unpruned evaluator checking every (w1, w2) division-winner pair."""
+) -> int:
+    """Reference evaluator over all realizable division-winner pairs and key bounds."""
     if not two_divisions:
-        candidate_key = keys[candidate]
-        greater = sum(1 for i, k in enumerate(keys) if i != candidate and k > candidate_key)
-        equal = sum(1 for i, k in enumerate(keys) if i != candidate and k == candidate_key)
-        return greater + 1, greater + equal + 1
+        greater = sum(
+            1 for i in range(len(low_keys)) if i != candidate and low_keys[i] > high_keys[candidate]
+        )
+        ge = sum(
+            1
+            for i in range(len(high_keys))
+            if i != candidate and high_keys[i] >= low_keys[candidate]
+        )
+        return _bits_from_range(greater + 1, ge + 1)
 
     div_names = sorted({d for d in divisions if d is not None})
-    winners: dict[str, list[int]] = {}
-    for div in div_names:
-        members = [i for i, d in enumerate(divisions) if d == div]
-        top_key = max(keys[i] for i in members)
-        winners[div] = [i for i in members if keys[i] == top_key]
+    members = {d: [i for i, div in enumerate(divisions) if div == d] for d in div_names}
+    min_div = {d: max(low_keys[i] for i in members[d]) for d in div_names}
+    winners = {d: [i for i in members[d] if high_keys[i] >= min_div[d]] for d in div_names}
 
-    min_seed = len(keys) + 1
-    max_seed = 0
-    candidate_key = keys[candidate]
+    cand_div = divisions[candidate]
+    assert cand_div is not None
+    mask = 0
     for w1 in winners[div_names[0]]:
         for w2 in winners[div_names[1]]:
             if candidate in (w1, w2):
-                other = w2 if candidate == w1 else w1
-                if candidate_key > keys[other]:
-                    pair_min, pair_max = 1, 1
-                elif candidate_key < keys[other]:
-                    pair_min, pair_max = 2, 2
-                else:
-                    pair_min, pair_max = 1, 2
+                other_div = div_names[1] if cand_div == div_names[0] else div_names[0]
+                other_winner = w2 if candidate == w1 else w1
+                if high_keys[candidate] >= max(min_div[cand_div], min_div[other_div]):
+                    mask |= 1
+                if max(low_keys[candidate], min_div[cand_div]) <= min(
+                    high_keys[candidate], high_keys[other_winner]
+                ):
+                    mask |= 2
             else:
-                greater = sum(
+                own_winner = w1 if divisions[w1] == cand_div else w2
+                other_winner = w2 if own_winner == w1 else w1
+                if high_keys[own_winner] < max(low_keys[candidate], min_div[cand_div]):
+                    continue
+                c_wc_hi = min(high_keys[candidate], high_keys[own_winner])
+                others = [i for i in range(len(low_keys)) if i not in (w1, w2, candidate)]
+                min_wc = 3 + sum(1 for i in others if low_keys[i] > c_wc_hi)
+                max_wc = 3 + sum(
                     1
-                    for i, k in enumerate(keys)
-                    if i not in (w1, w2, candidate) and k > candidate_key
+                    for i in others
+                    if min(
+                        high_keys[i],
+                        high_keys[own_winner if divisions[i] == cand_div else other_winner],
+                    )
+                    >= low_keys[candidate]
                 )
-                equal = sum(
-                    1
-                    for i, k in enumerate(keys)
-                    if i not in (w1, w2, candidate) and k == candidate_key
-                )
-                pair_min = 2 + greater + 1
-                pair_max = 2 + greater + equal + 1
-            min_seed = min(min_seed, pair_min)
-            max_seed = max(max_seed, pair_max)
-    return min_seed, max_seed
+                mask |= _bits_from_range(min_wc, max_wc)
+    return mask
 
 
 def _brute_force_oracle(
@@ -670,8 +753,7 @@ def _brute_force_oracle(
     n_teams = len(ordered)
     r_count = len(remaining_weeks)
 
-    min_seeds = [n_teams + 1] * n_teams
-    max_seeds = [0] * n_teams
+    seed_masks = [0] * n_teams
     outcomes = (
         (Fraction(1), Fraction(0), 1, 0),
         (Fraction(0), Fraction(1), 0, 1),
@@ -688,34 +770,32 @@ def _brute_force_oracle(
             h2h_wins[h_idx] += h_win
             h2h_wins[a_idx] += a_win
 
+        low_keys = [
+            (
+                ordered[i].vp + h2h_vp[i] + Fraction(-1) * r_count,
+                ordered[i].wins + h2h_wins[i],
+            )
+            for i in range(n_teams)
+        ]
+        high_keys = [
+            (
+                ordered[i].vp + h2h_vp[i] + Fraction(2) * r_count,
+                ordered[i].wins + h2h_wins[i],
+            )
+            for i in range(n_teams)
+        ]
         for cand in range(n_teams):
-            worst_keys = [
-                (
-                    ordered[i].vp
-                    + h2h_vp[i]
-                    + (Fraction(-1) if i == cand else Fraction(2)) * r_count,
-                    ordered[i].wins + h2h_wins[i],
-                )
-                for i in range(n_teams)
-            ]
-            best_keys = [
-                (
-                    ordered[i].vp
-                    + h2h_vp[i]
-                    + (Fraction(2) if i == cand else Fraction(-1)) * r_count,
-                    ordered[i].wins + h2h_wins[i],
-                )
-                for i in range(n_teams)
-            ]
-            _, w_max = _brute_force_evaluate(worst_keys, cand, divisions, two_divisions)
-            b_min, _ = _brute_force_evaluate(best_keys, cand, divisions, two_divisions)
-            min_seeds[cand] = min(min_seeds[cand], b_min)
-            max_seeds[cand] = max(max_seeds[cand], w_max)
+            seed_masks[cand] |= _brute_force_evaluate_leaf(
+                low_keys, high_keys, cand, divisions, two_divisions
+            )
 
-    any_narrowed = any(min_seeds[i] > 1 or max_seeds[i] < n_teams for i in range(n_teams))
+    full_mask = (1 << n_teams) - 1
+    any_narrowed = any(mask != full_mask for mask in seed_masks)
     result: dict[int, PlayoffOutcome] = {}
     for i, team in enumerate(ordered):
-        lo, hi = min_seeds[i], max_seeds[i]
+        mask = seed_masks[i]
+        lo = (mask & -mask).bit_length()
+        hi = mask.bit_length()
         clinch: ClinchStatus | None = None
         if lo > playoff_team_count:
             clinch = "E"
@@ -725,9 +805,10 @@ def _brute_force_oracle(
             clinch = "Y"
         elif hi <= playoff_team_count:
             clinch = "X"
+        seeds = tuple(seed for seed in range(1, n_teams + 1) if (mask >> (seed - 1)) & 1)
         result[team.team_id] = PlayoffOutcome(
             clinch=clinch,
-            seed_range=SeedRange(lo, hi) if any_narrowed else None,
+            possible_seeds=seeds if any_narrowed else None,
         )
     return result
 
@@ -793,3 +874,67 @@ def test_compute_playoff_outcomes_matches_unpruned_oracle(
         cup_week=cup_week,
     )
     assert actual == expected
+
+
+def test_possible_seeds_two_divisions_matches_explicit_delta_enumeration() -> None:
+    """Explicit non-H2H score shifts confirm gap preservation (1, 3-4) and intermediate seed 2."""
+    scenarios = [
+        # Non-contiguous 1, 3-4 (seed 2 unreachable across every non-H2H shift)
+        [
+            _team(1, 12, 6, "East"),
+            _team(2, 12, 6, "East"),
+            _team(3, 11, 6, "East"),
+            _team(4, 6, 3, "West"),
+        ],
+        # Intermediate seed 2 reachable via asymmetric East (-1) vs West (+2) non-H2H shifts
+        [
+            _team(1, 10, 5, "East"),
+            _team(2, 10, 5, "East"),
+            _team(3, 10, 5, "West"),
+            _team(4, 2, 0, "West"),
+        ],
+    ]
+    deltas = tuple(Fraction(step, 2) for step in range(-2, 5))
+    for teams in scenarios:
+        matchups = [ClinchMatchup(2, t.team_id, None) for t in teams]
+        outcomes = _outcomes(teams, matchups, regular_season_length=2, playoff_team_count=4)
+        divisions = [t.division for t in teams]
+        div_names = sorted({d for d in divisions if d is not None})
+        explicit_masks = [0] * len(teams)
+        for combo in product(deltas, repeat=len(teams)):
+            keys = [(t.vp + d, t.wins) for t, d in zip(teams, combo, strict=True)]
+            winners: dict[str, list[int]] = {}
+            for div in div_names:
+                members = [i for i, team_div in enumerate(divisions) if team_div == div]
+                top_key = max(keys[i] for i in members)
+                winners[div] = [i for i in members if keys[i] == top_key]
+            for cand in range(len(teams)):
+                for w1 in winners[div_names[0]]:
+                    for w2 in winners[div_names[1]]:
+                        if cand in (w1, w2):
+                            other = w2 if cand == w1 else w1
+                            if keys[cand] > keys[other]:
+                                explicit_masks[cand] |= 1
+                            elif keys[cand] < keys[other]:
+                                explicit_masks[cand] |= 2
+                            else:
+                                explicit_masks[cand] |= 0b11
+                        else:
+                            greater = sum(
+                                1
+                                for i in range(len(teams))
+                                if i not in (w1, w2, cand) and keys[i] > keys[cand]
+                            )
+                            equal = sum(
+                                1
+                                for i in range(len(teams))
+                                if i not in (w1, w2, cand) and keys[i] == keys[cand]
+                            )
+                            explicit_masks[cand] |= _bits_from_range(
+                                3 + greater, 3 + greater + equal
+                            )
+        for idx, team in enumerate(teams):
+            expected = tuple(
+                seed for seed in range(1, len(teams) + 1) if (explicit_masks[idx] >> (seed - 1)) & 1
+            )
+            assert outcomes[team.team_id].possible_seeds == expected

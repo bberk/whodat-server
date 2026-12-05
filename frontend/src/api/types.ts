@@ -52,7 +52,6 @@ export type CreateInviteRequest = components["schemas"]["CreateInviteRequest"];
 /** The one-time response carrying the raw invite code; it cannot be retrieved again. */
 export type CreateInviteResponse = components["schemas"]["CreateInviteResponse"];
 
-export type SeedRangeResponse = components["schemas"]["SeedRangeResponse"];
 export type StandingsRow = components["schemas"]["StandingsRow"];
 export type DivisionStandings = components["schemas"]["DivisionStandings"];
 /** One team's provider-projected points and the VP/record they would earn. */

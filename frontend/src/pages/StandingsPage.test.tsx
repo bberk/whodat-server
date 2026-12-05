@@ -692,8 +692,7 @@ describe("StandingsPage", () => {
 
     const liveOverall = standingsResponse.overall.map((row, index) => ({
       ...row,
-      seed_range:
-        index === 0 ? { min: 1, max: 1 } : index === 3 ? { min: 3, max: 6 } : { min: 1, max: 6 },
+      possible_seeds: index === 0 ? [1] : index === 3 ? [1, 3, 4] : [1, 2, 3, 4, 5, 6],
     }));
     const liveStandings: StandingsResponse = {
       ...standingsResponse,
@@ -725,7 +724,7 @@ describe("StandingsPage", () => {
     const seedHeader = within(overall).getByRole("columnheader", { name: "Seed range" });
     expect(seedHeader).toBeInTheDocument();
     expect(seedHeader).not.toHaveAttribute("aria-sort");
-    expect(within(overall).getByText("3-6")).toBeInTheDocument();
+    expect(within(overall).getByText("1, 3-4")).toBeInTheDocument();
 
     const east = screen.getByRole("table", { name: /east division standings/i });
     const west = screen.getByRole("table", { name: /west division standings/i });

@@ -1424,16 +1424,6 @@ export interface components {
       seasons: number[];
     };
     /**
-     * SeedRangeResponse
-     * @description Inclusive range of playoff seeds [min, max] still mathematically reachable.
-     */
-    SeedRangeResponse: {
-      /** Max */
-      max: number;
-      /** Min */
-      min: number;
-    };
-    /**
      * SignupLeague
      * @description The league granted by a member invite, with no membership or credential material.
      */
@@ -1516,9 +1506,10 @@ export interface components {
       owner_name: string | null;
       /** Points For */
       points_for: string;
+      /** Possible Seeds */
+      possible_seeds?: number[] | null;
       /** Rank */
       rank: number;
-      seed_range?: components["schemas"]["SeedRangeResponse"] | null;
       /** Team Id */
       team_id: number;
       /** Team Name */
