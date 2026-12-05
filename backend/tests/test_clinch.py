@@ -1,6 +1,7 @@
 """Hand-computed acceptance cases for conservative playoff designations and seed ranges."""
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from fractions import Fraction
 from itertools import product
 
@@ -35,17 +36,20 @@ def _calculate(
     regular_season_length: int = 1,
     playoff_team_count: int | None = 2,
     cup_week: int | None = None,
+    bye_count: int | None = None,
     node_cap: int = 5_000,
 ) -> dict[int, str | None]:
-    return compute_clinch_statuses(
+    statuses = compute_clinch_statuses(
         teams,
         matchups,
         completed_weeks=completed_weeks,
         regular_season_length=regular_season_length,
         playoff_team_count=playoff_team_count,
         cup_week=cup_week,
+        bye_count=bye_count,
         node_cap=node_cap,
     )
+    return dict(statuses)
 
 
 def _direct_h2h_case(*, cup_week: int | None = None, node_cap: int = 5_000):
@@ -219,6 +223,9 @@ def test_clinch_empty_and_duplicate_rosters_do_not_invent_badges() -> None:
         {"playoff_team_count": 0},
         {"playoff_team_count": True},
         {"playoff_team_count": 3},
+        {"bye_count": -1},
+        {"bye_count": True},
+        {"bye_count": 2},
         {"cup_week": 0},
         {"cup_week": 2},
         {"cup_week": True},
@@ -268,10 +275,43 @@ def test_clinch_negative_wins_return_no_designations() -> None:
 def test_clinch_unsupported_division_shapes_return_no_designations(
     teams: Sequence[ClinchTeam], playoff_team_count: int
 ) -> None:
-    """More than two divisions or partial division metadata is not a supported seeding shape."""
+    """Partial divisions or a playoff field smaller than the division count are unsupported."""
     assert _calculate(teams, playoff_team_count=playoff_team_count) == {
         team.team_id: None for team in teams
     }
+
+
+def test_clinch_rejects_bye_count_above_cap() -> None:
+    """Reject explicit bye counts exceeding two (single pool) or the division count."""
+    assert (
+        compute_playoff_outcomes(
+            [_team(1, 20), _team(2, 15), _team(3, 10), _team(4, 0)],
+            (),
+            completed_weeks=(1,),
+            regular_season_length=1,
+            playoff_team_count=4,
+            cup_week=None,
+            bye_count=3,
+        )[1].clinch
+        is None
+    )
+    assert (
+        compute_playoff_outcomes(
+            [
+                _team(1, 20, division="A"),
+                _team(2, 10, division="A"),
+                _team(3, 15, division="B"),
+                _team(4, 0, division="B"),
+            ],
+            (),
+            completed_weeks=(1,),
+            regular_season_length=1,
+            playoff_team_count=4,
+            cup_week=None,
+            bye_count=3,
+        )[1].clinch
+        is None
+    )
 
 
 @pytest.mark.parametrize(
@@ -324,6 +364,7 @@ def _outcomes(
     regular_season_length: int = 2,
     playoff_team_count: int | None = 2,
     cup_week: int | None = None,
+    bye_count: int | None = None,
     node_cap: int = 5_000,
 ) -> dict[int, PlayoffOutcome]:
     return compute_playoff_outcomes(
@@ -333,6 +374,7 @@ def _outcomes(
         regular_season_length=regular_season_length,
         playoff_team_count=playoff_team_count,
         cup_week=cup_week,
+        bye_count=bye_count,
         node_cap=node_cap,
     )
 
@@ -663,6 +705,410 @@ def test_seed_range_node_cap_falls_back_to_root_bounds_while_preserving_clinch()
     )
     assert tiny_capped[3] == PlayoffOutcome(None, (1, 2, 3, 4, 5, 6))
 
+    # Bye suffix (*) is preserved when seed enumeration hits node_cap and clinch_only proves Y*.
+    capped_y_star = _outcomes(
+        y_teams,
+        y_matchups,
+        completed_weeks=(1, 2, 3),
+        regular_season_length=6,
+        playoff_team_count=6,
+        bye_count=2,
+        node_cap=10,
+    )
+    assert capped_y_star[1] == PlayoffOutcome("Y*", (1, 2))
+
+
+@dataclass(frozen=True)
+class LeagueCase:
+    """Declarative config and expected outcomes for reusable multi-division/bye clinch tests."""
+
+    divisions: Sequence[str | None]
+    totals: Sequence[tuple[int, int]]
+    playoff_team_count: int
+    expected: dict[int, tuple[ClinchStatus | None, tuple[int, ...] | None]]
+    bye_count: int | None = None
+    completed_weeks: Sequence[int] = (1,)
+    regular_season_length: int = 2
+    cup_week: int | None = None
+    matchups: Sequence[ClinchMatchup] | None = None
+    node_cap: int = 5_000
+
+
+def _assert_league_case(case: LeagueCase) -> None:
+    teams = [
+        _team(index + 1, vp, wins, div)
+        for index, (div, (vp, wins)) in enumerate(zip(case.divisions, case.totals, strict=True))
+    ]
+    completed = frozenset(case.completed_weeks)
+    matchups = (
+        case.matchups
+        if case.matchups is not None
+        else [
+            ClinchMatchup(week, team.team_id, None)
+            for week in range(1, case.regular_season_length + 1)
+            if week not in completed
+            for team in teams
+        ]
+    )
+    outcomes = compute_playoff_outcomes(
+        teams,
+        matchups,
+        completed_weeks=case.completed_weeks,
+        regular_season_length=case.regular_season_length,
+        playoff_team_count=case.playoff_team_count,
+        cup_week=case.cup_week,
+        bye_count=case.bye_count,
+        node_cap=case.node_cap,
+    )
+    actual = {
+        team_id: (outcome.clinch, outcome.possible_seeds) for team_id, outcome in outcomes.items()
+    }
+    assert actual == case.expected
+
+
+@pytest.mark.parametrize(
+    ("label", "case"),
+    [
+        (
+            "1-div-0-byes-inferred-P4",
+            LeagueCase(
+                divisions=("Only", "Only", "Only", "Only", "Only"),
+                totals=((30, 5), (20, 4), (15, 3), (10, 2), (0, 0)),
+                playoff_team_count=4,
+                expected={
+                    1: ("Z", (1,)),
+                    2: ("X", (2,)),
+                    3: ("X", (3,)),
+                    4: ("X", (4,)),
+                    5: ("E", (5,)),
+                },
+            ),
+        ),
+        (
+            "1-div-1-bye-inferred-P7",
+            LeagueCase(
+                divisions=(None,) * 8,
+                totals=(
+                    (40, 7),
+                    (30, 6),
+                    (24, 5),
+                    (20, 4),
+                    (16, 3),
+                    (12, 2),
+                    (8, 1),
+                    (0, 0),
+                ),
+                playoff_team_count=7,
+                expected={
+                    1: ("Z*", (1,)),
+                    2: ("X", (2,)),
+                    3: ("X", (3,)),
+                    7: ("X", (7,)),
+                    8: ("E", (8,)),
+                }
+                | {tid: ("X", (tid,)) for tid in (4, 5, 6)},
+            ),
+        ),
+        (
+            "1-div-2-byes-inferred-P6-top-two-get-byes",
+            LeagueCase(
+                divisions=("Single",) * 7,
+                totals=((40, 7), (30, 6), (22, 4), (18, 3), (14, 2), (10, 1), (0, 0)),
+                playoff_team_count=6,
+                expected={
+                    1: ("Z*", (1,)),
+                    2: ("X*", (2,)),
+                    3: ("X", (3,)),
+                    4: ("X", (4,)),
+                    5: ("X", (5,)),
+                    6: ("X", (6,)),
+                    7: ("E", (7,)),
+                },
+            ),
+        ),
+        (
+            "2-div-0-byes-inferred-P4",
+            LeagueCase(
+                divisions=("A", "A", "B", "B", "B"),
+                totals=((30, 5), (14, 3), (20, 4), (10, 2), (0, 0)),
+                playoff_team_count=4,
+                expected={
+                    1: ("Z", (1,)),
+                    2: ("X", (3,)),
+                    3: ("Y", (2,)),
+                    4: ("X", (4,)),
+                    5: ("E", (5,)),
+                },
+            ),
+        ),
+        (
+            "2-div-1-bye-inferred-P7",
+            LeagueCase(
+                divisions=("A", "A", "A", "A", "B", "B", "B", "B"),
+                totals=(
+                    (40, 7),
+                    (22, 5),
+                    (14, 3),
+                    (6, 1),
+                    (30, 6),
+                    (18, 4),
+                    (10, 2),
+                    (0, 0),
+                ),
+                playoff_team_count=7,
+                expected={
+                    1: ("Z*", (1,)),
+                    2: ("X", (3,)),
+                    3: ("X", (5,)),
+                    4: ("X", (7,)),
+                    5: ("Y", (2,)),
+                    6: ("X", (4,)),
+                    7: ("X", (6,)),
+                    8: ("E", (8,)),
+                },
+            ),
+        ),
+        (
+            "2-div-2-byes-inferred-P6",
+            LeagueCase(
+                divisions=("A", "A", "A", "B", "B", "B", "B"),
+                totals=((40, 7), (22, 5), (10, 2), (30, 6), (18, 4), (14, 3), (0, 0)),
+                playoff_team_count=6,
+                expected={
+                    1: ("Z*", (1,)),
+                    2: ("X", (3,)),
+                    3: ("X", (6,)),
+                    4: ("Y*", (2,)),
+                    5: ("X", (4,)),
+                    6: ("X", (5,)),
+                    7: ("E", (7,)),
+                },
+            ),
+        ),
+        (
+            "3-div-0-byes-inferred-P4",
+            LeagueCase(
+                divisions=("Gold", "Gold", "Green", "Green", "Red", "Red"),
+                totals=((40, 7), (14, 3), (30, 6), (8, 1), (22, 5), (0, 0)),
+                playoff_team_count=4,
+                expected={
+                    1: ("Z", (1,)),
+                    2: ("X", (4,)),
+                    3: ("Y", (2,)),
+                    4: ("E", (5,)),
+                    5: ("Y", (3,)),
+                    6: ("E", (6,)),
+                },
+            ),
+        ),
+        (
+            "3-div-1-bye-inferred-P7",
+            LeagueCase(
+                divisions=("Gold",) * 3 + ("Green",) * 3 + ("Red",) * 3,
+                totals=(
+                    (40, 7),
+                    (22, 4),
+                    (4, 1),
+                    (32, 6),
+                    (18, 3),
+                    (9, 2),
+                    (27, 5),
+                    (14, 3),
+                    (0, 0),
+                ),
+                playoff_team_count=7,
+                expected={
+                    1: ("Z*", (1,)),
+                    2: ("X", (4,)),
+                    3: ("E", (8,)),
+                    4: ("Y", (2,)),
+                    5: ("X", (5,)),
+                    6: ("X", (7,)),
+                    7: ("Y", (3,)),
+                    8: ("X", (6,)),
+                    9: ("E", (9,)),
+                },
+            ),
+        ),
+        (
+            "3-div-2-byes-inferred-P6-only-top-2-winners-get-star",
+            LeagueCase(
+                divisions=("Gold", "Gold", "Gold", "Green", "Green", "Green", "Red", "Red"),
+                totals=(
+                    (40, 7),
+                    (20, 4),
+                    (6, 1),
+                    (32, 6),
+                    (16, 3),
+                    (10, 2),
+                    (26, 5),
+                    (0, 0),
+                ),
+                playoff_team_count=6,
+                expected={
+                    1: ("Z*", (1,)),
+                    2: ("X", (4,)),
+                    3: ("E", (7,)),
+                    4: ("Y*", (2,)),
+                    5: ("X", (5,)),
+                    6: ("X", (6,)),
+                    7: ("Y", (3,)),
+                    8: ("E", (8,)),
+                },
+            ),
+        ),
+        (
+            "3-div-gap-1-2-and-4-5-skipping-3",
+            LeagueCase(
+                divisions=("Gold", "Gold", "Green", "Green", "Green", "Red", "Red"),
+                totals=((40, 7), (0, 0), (22, 6), (22, 6), (21, 6), (12, 3), (-6, 0)),
+                playoff_team_count=6,
+                expected={
+                    1: ("Z*", (1,)),
+                    2: ("X", (6,)),
+                    3: ("X", (2, 4, 5)),
+                    4: ("X", (2, 4, 5)),
+                    5: ("X", (2, 4, 5)),
+                    6: ("Y", (3,)),
+                    7: ("E", (7,)),
+                },
+            ),
+        ),
+        (
+            "4-div-0-byes-inferred-P8",
+            LeagueCase(
+                divisions=("A", "A", "B", "B", "C", "C", "D", "D", "D"),
+                totals=(
+                    (48, 8),
+                    (18, 4),
+                    (40, 7),
+                    (12, 2),
+                    (32, 6),
+                    (6, 1),
+                    (24, 5),
+                    (15, 3),
+                    (0, 0),
+                ),
+                playoff_team_count=8,
+                expected={
+                    1: ("Z", (1,)),
+                    2: ("X", (5,)),
+                    3: ("Y", (2,)),
+                    4: ("X", (7,)),
+                    5: ("Y", (3,)),
+                    6: ("X", (8,)),
+                    7: ("Y", (4,)),
+                    8: ("X", (6,)),
+                    9: ("E", (9,)),
+                },
+            ),
+        ),
+        (
+            "4-div-1-bye-inferred-P7",
+            LeagueCase(
+                divisions=("A", "A", "B", "B", "C", "C", "D", "D"),
+                totals=(
+                    (48, 8),
+                    (14, 3),
+                    (40, 7),
+                    (6, 1),
+                    (32, 6),
+                    (0, 0),
+                    (24, 5),
+                    (18, 4),
+                ),
+                playoff_team_count=7,
+                expected={
+                    1: ("Z*", (1,)),
+                    2: ("X", (6,)),
+                    3: ("Y", (2,)),
+                    4: ("X", (7,)),
+                    5: ("Y", (3,)),
+                    6: ("E", (8,)),
+                    7: ("Y", (4,)),
+                    8: ("X", (5,)),
+                },
+            ),
+        ),
+        (
+            "4-div-2-byes-inferred-P6-and-gap-1-2-5-6",
+            LeagueCase(
+                divisions=("A", "A", "B", "B", "B", "C", "C", "D", "D"),
+                totals=(
+                    (50, 9),
+                    (6, 1),
+                    (28, 7),
+                    (28, 7),
+                    (27, 7),
+                    (18, 4),
+                    (-6, 0),
+                    (12, 2),
+                    (0, 0),
+                ),
+                playoff_team_count=6,
+                expected={
+                    1: ("Z*", (1,)),
+                    2: ("E", (7,)),
+                    3: ("X", (2, 5, 6)),
+                    4: ("X", (2, 5, 6)),
+                    5: ("X", (2, 5, 6)),
+                    6: ("Y", (3,)),
+                    7: ("E", (9,)),
+                    8: ("Y", (4,)),
+                    9: ("E", (8,)),
+                },
+            ),
+        ),
+        (
+            "4-div-2-byes-P6-both-Y*-and-Y",
+            LeagueCase(
+                divisions=("A", "A", "B", "B", "C", "C", "D", "D"),
+                totals=(
+                    (48, 8),
+                    (12, 2),
+                    (40, 7),
+                    (6, 1),
+                    (32, 6),
+                    (0, 0),
+                    (24, 5),
+                    (18, 4),
+                ),
+                playoff_team_count=6,
+                expected={
+                    1: ("Z*", (1,)),
+                    2: ("X", (6,)),
+                    3: ("Y*", (2,)),
+                    4: ("E", (7,)),
+                    5: ("Y", (3,)),
+                    6: ("E", (8,)),
+                    7: ("Y", (4,)),
+                    8: ("X", (5,)),
+                },
+            ),
+        ),
+        (
+            "explicit-bye-override-P4-with-1-bye",
+            LeagueCase(
+                divisions=("East", "East", "West", "West"),
+                totals=((30, 5), (14, 3), (22, 4), (0, 0)),
+                playoff_team_count=4,
+                bye_count=1,
+                expected={
+                    1: ("Z*", (1,)),
+                    2: ("X", (3,)),
+                    3: ("Y", (2,)),
+                    4: ("X", (4,)),
+                },
+            ),
+        ),
+    ],
+    ids=lambda item: item if isinstance(item, str) else "",
+)
+def test_playoff_outcomes_divisions_and_byes_matrix(label: str, case: LeagueCase) -> None:
+    """Reusable matrix covering 1..4 divisions and 0..2 available byes."""
+    del label
+    _assert_league_case(case)
+
 
 def _bits_from_range(lo: int, hi: int) -> int:
     mask = 0
@@ -676,10 +1122,10 @@ def _brute_force_evaluate_leaf(
     high_keys: Sequence[tuple[Fraction, int]],
     candidate: int,
     divisions: Sequence[str | None],
-    two_divisions: bool,
 ) -> int:
-    """Reference evaluator over all realizable division-winner pairs and key bounds."""
-    if not two_divisions:
+    """Reference evaluator over all realizable division-winner combinations and key bounds."""
+    div_names = sorted({d for d in divisions if d is not None})
+    if len(div_names) <= 1:
         greater = sum(
             1 for i in range(len(low_keys)) if i != candidate and low_keys[i] > high_keys[candidate]
         )
@@ -690,43 +1136,43 @@ def _brute_force_evaluate_leaf(
         )
         return _bits_from_range(greater + 1, ge + 1)
 
-    div_names = sorted({d for d in divisions if d is not None})
     members = {d: [i for i, div in enumerate(divisions) if div == d] for d in div_names}
     min_div = {d: max(low_keys[i] for i in members[d]) for d in div_names}
     winners = {d: [i for i in members[d] if high_keys[i] >= min_div[d]] for d in div_names}
 
     cand_div = divisions[candidate]
     assert cand_div is not None
+    other_divs = [d for d in div_names if d != cand_div]
     mask = 0
-    for w1 in winners[div_names[0]]:
-        for w2 in winners[div_names[1]]:
-            if candidate in (w1, w2):
-                other_div = div_names[1] if cand_div == div_names[0] else div_names[0]
-                other_winner = w2 if candidate == w1 else w1
-                if high_keys[candidate] >= max(min_div[cand_div], min_div[other_div]):
-                    mask |= 1
-                if max(low_keys[candidate], min_div[cand_div]) <= min(
-                    high_keys[candidate], high_keys[other_winner]
-                ):
-                    mask |= 2
-            else:
-                own_winner = w1 if divisions[w1] == cand_div else w2
-                other_winner = w2 if own_winner == w1 else w1
-                if high_keys[own_winner] < max(low_keys[candidate], min_div[cand_div]):
-                    continue
-                c_wc_hi = min(high_keys[candidate], high_keys[own_winner])
-                others = [i for i in range(len(low_keys)) if i not in (w1, w2, candidate)]
-                min_wc = 3 + sum(1 for i in others if low_keys[i] > c_wc_hi)
-                max_wc = 3 + sum(
+    for winner_combo in product(*(winners[d] for d in div_names)):
+        winner_by_div = dict(zip(div_names, winner_combo, strict=True))
+        winner_set = set(winner_combo)
+        if candidate in winner_set:
+            c_div_lo = max(low_keys[candidate], min_div[cand_div])
+            ahead = sum(1 for d in other_divs if min_div[d] > high_keys[candidate])
+            can_tie = sum(1 for d in other_divs if high_keys[winner_by_div[d]] >= c_div_lo)
+            mask |= _bits_from_range(1 + ahead, 1 + can_tie)
+        else:
+            own_winner = winner_by_div[cand_div]
+            if high_keys[own_winner] < max(low_keys[candidate], min_div[cand_div]):
+                continue
+            c_wc_hi = min(high_keys[candidate], high_keys[own_winner])
+            others = [i for i in range(len(low_keys)) if i != candidate and i not in winner_set]
+            min_wc = len(div_names) + 1 + sum(1 for i in others if low_keys[i] > c_wc_hi)
+            max_wc = (
+                len(div_names)
+                + 1
+                + sum(
                     1
                     for i in others
                     if min(
                         high_keys[i],
-                        high_keys[own_winner if divisions[i] == cand_div else other_winner],
+                        high_keys[winner_by_div[divisions[i]]],  # type: ignore[index]
                     )
                     >= low_keys[candidate]
                 )
-                mask |= _bits_from_range(min_wc, max_wc)
+            )
+            mask |= _bits_from_range(min_wc, max_wc)
     return mask
 
 
@@ -738,6 +1184,7 @@ def _brute_force_oracle(
     regular_season_length: int,
     playoff_team_count: int,
     cup_week: int | None,
+    bye_count: int,
 ) -> dict[int, PlayoffOutcome]:
     """Unpruned exhaustive oracle enumerating all 3^G H2H leaves."""
     ordered = sorted(teams, key=lambda t: t.team_id)
@@ -749,7 +1196,7 @@ def _brute_force_oracle(
     ]
     index = {t.team_id: i for i, t in enumerate(ordered)}
     divisions = [t.division for t in ordered]
-    two_divisions = len({d for d in divisions if d is not None}) == 2
+    division_count = len({d for d in divisions if d is not None})
     n_teams = len(ordered)
     r_count = len(remaining_weeks)
 
@@ -785,9 +1232,7 @@ def _brute_force_oracle(
             for i in range(n_teams)
         ]
         for cand in range(n_teams):
-            seed_masks[cand] |= _brute_force_evaluate_leaf(
-                low_keys, high_keys, cand, divisions, two_divisions
-            )
+            seed_masks[cand] |= _brute_force_evaluate_leaf(low_keys, high_keys, cand, divisions)
 
     full_mask = (1 << n_teams) - 1
     any_narrowed = any(mask != full_mask for mask in seed_masks)
@@ -800,11 +1245,11 @@ def _brute_force_oracle(
         if lo > playoff_team_count:
             clinch = "E"
         elif hi == 1:
-            clinch = "Z"
-        elif two_divisions and hi <= 2:
-            clinch = "Y"
+            clinch = "Z*" if bye_count > 0 else "Z"
+        elif division_count >= 2 and hi <= division_count:
+            clinch = "Y*" if hi <= bye_count else "Y"
         elif hi <= playoff_team_count:
-            clinch = "X"
+            clinch = "X*" if hi <= bye_count else "X"
         seeds = tuple(seed for seed in range(1, n_teams + 1) if (mask >> (seed - 1)) & 1)
         result[team.team_id] = PlayoffOutcome(
             clinch=clinch,
@@ -814,47 +1259,59 @@ def _brute_force_oracle(
 
 
 @given(
-    vps=st.lists(st.integers(-2, 16), min_size=4, max_size=4),
-    wins=st.lists(st.integers(0, 4), min_size=4, max_size=4),
-    two_divisions=st.booleans(),
+    vps=st.lists(st.integers(-2, 16), min_size=6, max_size=6),
+    wins=st.lists(st.integers(0, 4), min_size=6, max_size=6),
+    division_count=st.sampled_from((1, 2, 3, 4)),
     remaining_weeks=st.integers(1, 2),
     cup_last=st.booleans(),
-    bye_pair=st.booleans(),
-    playoff_field=st.integers(2, 4),
+    playoff_field=st.integers(4, 6),
+    byes=st.integers(0, 2),
 )
 @settings(max_examples=80)
 def test_compute_playoff_outcomes_matches_unpruned_oracle(
     vps: list[int],
     wins: list[int],
-    two_divisions: bool,
+    division_count: int,
     remaining_weeks: int,
     cup_last: bool,
-    bye_pair: bool,
     playoff_field: int,
+    byes: int,
 ) -> None:
-    """Pruned search matches unpruned 3^G enumeration on both clinch and seed_range."""
-    divisions = ("East", "East", "West", "West") if two_divisions else (None, None, None, None)
+    """Pruned search matches unpruned 3^G enumeration across 1..4 divisions and 0..2 byes."""
+    div_layouts: dict[int, tuple[str | None, ...]] = {
+        1: ("Only",) * 6,
+        2: ("A", "A", "A", "B", "B", "B"),
+        3: ("A", "A", "B", "B", "C", "C"),
+        4: ("A", "A", "B", "B", "C", "D"),
+    }
+    divisions = div_layouts[division_count]
+    effective_byes = min(byes, division_count if division_count >= 2 else 2, playoff_field)
     teams = [
         ClinchTeam(team_id=i + 1, vp=Fraction(vps[i]), wins=wins[i], division=divisions[i])
-        for i in range(4)
+        for i in range(6)
     ]
     completed_count = 3
     total_weeks = completed_count + remaining_weeks
     completed = tuple(range(1, completed_count + 1))
     matchups: list[ClinchMatchup] = []
     for week in range(completed_count + 1, total_weeks + 1):
-        if bye_pair and week == total_weeks:
+        if week % 2 == 0:
             matchups.extend(
                 [
-                    ClinchMatchup(week, 1, 3),
-                    ClinchMatchup(week, 2, None),
-                    ClinchMatchup(week, 4, None),
+                    ClinchMatchup(week, 1, 2),
+                    ClinchMatchup(week, 3, 4),
+                    ClinchMatchup(week, 5, 6),
                 ]
             )
-        elif week % 2 == 0:
-            matchups.extend([ClinchMatchup(week, 1, 2), ClinchMatchup(week, 3, 4)])
         else:
-            matchups.extend([ClinchMatchup(week, 1, 4), ClinchMatchup(week, 2, 3)])
+            matchups.extend(
+                [
+                    ClinchMatchup(week, 1, 6),
+                    ClinchMatchup(week, 2, None),
+                    ClinchMatchup(week, 4, None),
+                    ClinchMatchup(week, 3, 5),
+                ]
+            )
 
     cup_week = total_weeks if cup_last else None
     actual = compute_playoff_outcomes(
@@ -864,6 +1321,7 @@ def test_compute_playoff_outcomes_matches_unpruned_oracle(
         regular_season_length=total_weeks,
         playoff_team_count=playoff_field,
         cup_week=cup_week,
+        bye_count=effective_byes,
     )
     expected = _brute_force_oracle(
         teams,
@@ -872,14 +1330,15 @@ def test_compute_playoff_outcomes_matches_unpruned_oracle(
         regular_season_length=total_weeks,
         playoff_team_count=playoff_field,
         cup_week=cup_week,
+        bye_count=effective_byes,
     )
     assert actual == expected
 
 
-def test_possible_seeds_two_divisions_matches_explicit_delta_enumeration() -> None:
-    """Explicit non-H2H score shifts confirm gap preservation (1, 3-4) and intermediate seed 2."""
+def test_possible_seeds_multi_division_matches_explicit_delta_enumeration() -> None:
+    """Explicit non-H2H score shifts confirm gap preservation across 2- and 3-division shapes."""
     scenarios = [
-        # Non-contiguous 1, 3-4 (seed 2 unreachable across every non-H2H shift)
+        # Two-division 1, 3-4 gap (seed 2 unreachable across every non-H2H shift)
         [
             _team(1, 12, 6, "East"),
             _team(2, 12, 6, "East"),
@@ -892,6 +1351,13 @@ def test_possible_seeds_two_divisions_matches_explicit_delta_enumeration() -> No
             _team(2, 10, 5, "East"),
             _team(3, 10, 5, "West"),
             _team(4, 2, 0, "West"),
+        ],
+        # Three-division gap (1, 2, 4) skipping 3 when Red winner stays at seed 3
+        [
+            _team(1, 12, 6, "Gold"),
+            _team(2, 12, 6, "Gold"),
+            _team(3, 8, 4, "Green"),
+            _team(4, 4, 2, "Red"),
         ],
     ]
     deltas = tuple(Fraction(step, 2) for step in range(-2, 5))
@@ -909,30 +1375,28 @@ def test_possible_seeds_two_divisions_matches_explicit_delta_enumeration() -> No
                 top_key = max(keys[i] for i in members)
                 winners[div] = [i for i in members if keys[i] == top_key]
             for cand in range(len(teams)):
-                for w1 in winners[div_names[0]]:
-                    for w2 in winners[div_names[1]]:
-                        if cand in (w1, w2):
-                            other = w2 if cand == w1 else w1
-                            if keys[cand] > keys[other]:
-                                explicit_masks[cand] |= 1
-                            elif keys[cand] < keys[other]:
-                                explicit_masks[cand] |= 2
-                            else:
-                                explicit_masks[cand] |= 0b11
-                        else:
-                            greater = sum(
-                                1
-                                for i in range(len(teams))
-                                if i not in (w1, w2, cand) and keys[i] > keys[cand]
-                            )
-                            equal = sum(
-                                1
-                                for i in range(len(teams))
-                                if i not in (w1, w2, cand) and keys[i] == keys[cand]
-                            )
-                            explicit_masks[cand] |= _bits_from_range(
-                                3 + greater, 3 + greater + equal
-                            )
+                for winner_combo in product(*(winners[div] for div in div_names)):
+                    winner_set = set(winner_combo)
+                    if cand in winner_set:
+                        other_winners = [w for w in winner_combo if w != cand]
+                        ahead = sum(1 for w in other_winners if keys[w] > keys[cand])
+                        equal = sum(1 for w in other_winners if keys[w] == keys[cand])
+                        explicit_masks[cand] |= _bits_from_range(1 + ahead, 1 + ahead + equal)
+                    else:
+                        greater = sum(
+                            1
+                            for i in range(len(teams))
+                            if i not in winner_set and i != cand and keys[i] > keys[cand]
+                        )
+                        equal = sum(
+                            1
+                            for i in range(len(teams))
+                            if i not in winner_set and i != cand and keys[i] == keys[cand]
+                        )
+                        explicit_masks[cand] |= _bits_from_range(
+                            len(div_names) + 1 + greater,
+                            len(div_names) + 1 + greater + equal,
+                        )
         for idx, team in enumerate(teams):
             expected = tuple(
                 seed for seed in range(1, len(teams) + 1) if (explicit_masks[idx] >> (seed - 1)) & 1

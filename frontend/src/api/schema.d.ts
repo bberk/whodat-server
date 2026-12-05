@@ -1495,7 +1495,7 @@ export interface components {
      */
     StandingsRow: {
       /** Clinch */
-      clinch: ("X" | "Y" | "Z" | "E") | null;
+      clinch: ("X" | "X*" | "Y" | "Y*" | "Z" | "Z*" | "E") | null;
       /** Division */
       division: string | null;
       /** Final Standing */
