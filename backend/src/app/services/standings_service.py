@@ -28,7 +28,8 @@ from app.domain.clinch import (
     ClinchMatchup,
     ClinchStatus,
     ClinchTeam,
-    compute_clinch_statuses,
+    PlayoffOutcome,
+    compute_playoff_outcomes,
 )
 from app.domain.predictions import (
     CountedScore,
@@ -158,6 +159,7 @@ class StandingRow:
     clinch: ClinchStatus | None
     final_standing: int | None
     weekly_h2h_vp: tuple[Fraction, ...] = ()
+    possible_seeds: tuple[int, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -321,7 +323,7 @@ class StandingsService:
             )
 
         aggregate = self._aggregate(context, weeks, projection=applied)
-        clinch = self._clinch_statuses(context, weeks, aggregate, projection=applied)
+        outcomes = self._playoff_outcomes(context, weeks, aggregate, projection=applied)
         teams_by_id = {team.id: team for team in context.teams}
         season_rows = self._season_rows(context, aggregate)
 
@@ -331,6 +333,7 @@ class StandingsService:
             owner_name = (
                 context.owner_names.get(team.owner_id) if team.owner_id is not None else None
             )
+            outcome = outcomes[ranked.team_id]
             overall.append(
                 StandingRow(
                     rank=ranked.rank,
@@ -345,7 +348,8 @@ class StandingsService:
                     points_for=ranked.points_for,
                     weekly_vp=aggregate.weekly_vp[ranked.team_id],
                     weekly_h2h_vp=aggregate.weekly_h2h_vp[ranked.team_id],
-                    clinch=clinch[ranked.team_id],
+                    clinch=outcome.clinch,
+                    possible_seeds=outcome.possible_seeds,
                     final_standing=team.final_standing,
                 )
             )
@@ -727,20 +731,20 @@ class StandingsService:
             return None
         return raw
 
-    def _clinch_statuses(
+    def _playoff_outcomes(
         self,
         context: _SeasonContext,
         completed_weeks: Sequence[int],
         aggregate: _SeasonAggregate,
         projection: Projection | None = None,
-    ) -> dict[int, ClinchStatus | None]:
-        """Compute proven designations from exact totals and every stored future pairing.
+    ) -> dict[int, PlayoffOutcome]:
+        """Compute proven designations and seed ranges from exact totals and future pairings.
 
         A regular-season week flagged as a playoff week is inconsistent stored data, so no team
-        receives a designation. Missing future weeks are rejected by the pure calculator rather
-        than filled from current standings. When a projection is applied, its week is treated as
-        already played: it is removed from the remaining matchups and added to the completed
-        weeks, so the conservative search does not count it twice.
+        receives a designation or seed range. Missing future weeks are rejected by the pure
+        calculator rather than filled from current standings. When a projection is applied, its
+        week is treated as already played: it is removed from the remaining matchups and added to
+        the completed weeks, so the conservative search does not count it twice.
         """
         remaining_matchups: list[ClinchMatchup] = []
         completed = frozenset(completed_weeks)
@@ -752,7 +756,10 @@ class StandingsService:
                 context.league_id, context.season, week
             ):
                 if matchup.is_playoff:
-                    return {team.id: None for team in context.teams}
+                    return {
+                        team.id: PlayoffOutcome(clinch=None, possible_seeds=None)
+                        for team in context.teams
+                    }
                 remaining_matchups.append(
                     ClinchMatchup(
                         week=matchup.week,
@@ -764,7 +771,7 @@ class StandingsService:
         effective_completed = tuple(completed_weeks) + (
             (projected_week,) if projected_week is not None else ()
         )
-        return compute_clinch_statuses(
+        return compute_playoff_outcomes(
             [
                 ClinchTeam(
                     team_id=team.id,

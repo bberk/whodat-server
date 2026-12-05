@@ -219,3 +219,44 @@ export function probabilityDescription(label: string, probability: ProbabilityIn
     probability.low,
   )} to ${spokenPercent(probability.high)}`;
 }
+
+/** Group sorted unique seed numbers into contiguous [start, end] runs. */
+function seedRuns(possibleSeeds: readonly number[]): Array<{ start: number; end: number }> {
+  const sorted = [...new Set(possibleSeeds)].sort((left, right) => left - right);
+  const runs: Array<{ start: number; end: number }> = [];
+  for (const seed of sorted) {
+    const last = runs[runs.length - 1];
+    if (last !== undefined && seed === last.end + 1) {
+      last.end = seed;
+    } else {
+      runs.push({ start: seed, end: seed });
+    }
+  }
+  return runs;
+}
+
+/** Display string for a team's possible playoff seeds ("1", "3-6", or "1, 3-4"). */
+export function formatSeedRange(possibleSeeds: readonly number[] | null | undefined): string {
+  if (possibleSeeds === null || possibleSeeds === undefined || possibleSeeds.length === 0) {
+    return "—";
+  }
+  return seedRuns(possibleSeeds)
+    .map(({ start, end }) => (start === end ? String(start) : `${start}-${end}`))
+    .join(", ");
+}
+
+/** Tooltip text describing a team's possible playoff seeds. */
+export function seedRangeDescription(
+  possibleSeeds: readonly number[] | null | undefined,
+): string | undefined {
+  if (possibleSeeds === null || possibleSeeds === undefined || possibleSeeds.length === 0) {
+    return undefined;
+  }
+  const runs = seedRuns(possibleSeeds);
+  if (runs.length === 1 && runs[0].start === runs[0].end) {
+    return `Locked at seed ${runs[0].start}`;
+  }
+  return `Possible seeds ${runs
+    .map(({ start, end }) => (start === end ? String(start) : `${start} to ${end}`))
+    .join(", ")}`;
+}

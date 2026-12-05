@@ -40,7 +40,9 @@ class StandingsRow(BaseModel):
     points_for: str
     weekly_vp: list[str]
     weekly_h2h_vp: list[str] = []
-    clinch: Literal["X", "Y", "Z", "E"] | None
+    clinch: Literal["X", "X*", "Y", "Y*", "Z", "Z*", "E"] | None
+    #: Sorted 1-indexed achievable playoff seeds (representing the seed bitmask), or null if hidden.
+    possible_seeds: list[int] | None = None
     #: Provider-reported final position including playoffs (1 = champion), or null until reported.
     final_standing: int | None
 
@@ -193,6 +195,7 @@ def _row(row: ServiceStandingRow) -> StandingsRow:
         weekly_vp=[format_vp(value) for value in row.weekly_vp],
         weekly_h2h_vp=[format_vp(value) for value in row.weekly_h2h_vp],
         clinch=row.clinch,
+        possible_seeds=list(row.possible_seeds) if row.possible_seeds is not None else None,
         final_standing=row.final_standing,
     )
 

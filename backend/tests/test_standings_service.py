@@ -275,6 +275,12 @@ def test_AC_PC_11_future_h2h_pairings_drive_live_standings_statuses(
         "Charlie": "X",
         "Delta": "E",
     }
+    assert {name: row.possible_seeds for name, row in rows.items()} == {
+        "Alpha": (3, 4),
+        "Bravo": (1, 2),
+        "Charlie": (1, 2),
+        "Delta": (3, 4),
+    }
 
 
 def test_AC_PC_08_standings_have_no_status_without_playoff_metadata(session: Session) -> None:

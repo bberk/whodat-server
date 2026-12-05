@@ -7,19 +7,22 @@ export const CLINCH_LABELS = {
   E: "eliminated",
 } as const;
 
+type BaseClinchLetter = keyof typeof CLINCH_LABELS;
 export type ClinchStatus = NonNullable<StandingsRow["clinch"]>;
 
-const ORDER: ClinchStatus[] = ["Z", "Y", "X", "E"];
+const ORDER: BaseClinchLetter[] = ["Z", "Y", "X", "E"];
 
 /**
- * A one-character playoff designation. Its visible letter remains meaningful without colour,
- * while the accessible name and tooltip spell out what the letter means.
+ * A playoff designation badge. Its visible letter (with `*` when a first-round bye is locked)
+ * remains meaningful without colour, while the accessible name and tooltip spell out its meaning.
  */
 export function ClinchBadge({ status }: { status: ClinchStatus | null }) {
   if (status === null) {
     return null;
   }
-  const label = `${status} — ${CLINCH_LABELS[status]}`;
+  const hasBye = status.endsWith("*");
+  const base = (hasBye ? status.slice(0, -1) : status) as BaseClinchLetter;
+  const label = `${status} — ${CLINCH_LABELS[base]}${hasBye ? ", clinched first-round bye" : ""}`;
   return (
     <span
       role="img"
@@ -47,6 +50,17 @@ export function ClinchLegend() {
           </span>
         </li>
       ))}
+      <li className="inline-flex items-center gap-1.5">
+        <span
+          aria-hidden="true"
+          className="inline-flex h-5 min-w-5 flex-none items-center justify-center rounded border border-line-emphasis bg-surface-muted px-1 text-[11px] font-bold text-ink-strong"
+        >
+          *
+        </span>
+        <span>
+          <strong>*</strong> — clinched first-round bye (shown as Z*, Y*, X*)
+        </span>
+      </li>
     </ul>
   );
 }

@@ -111,6 +111,24 @@ describe("StandingsTable", () => {
     expect(screen.getAllByRole("img", { name: "X — clinched playoff berth" })).toHaveLength(2);
   });
 
+  it("renders bye-suffix clinch designations (*)", () => {
+    const byeRows = [
+      { ...rows[0], clinch: "Z*" as const },
+      { ...rows[1], clinch: "Y*" as const },
+      { ...rows[2], clinch: "X*" as const },
+    ];
+    renderTable({ rows: byeRows });
+    expect(
+      screen.getByRole("img", { name: "Z* — top seed, clinched first-round bye" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("img", { name: "Y* — division winner, clinched first-round bye" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("img", { name: "X* — clinched playoff berth, clinched first-round bye" }),
+    ).toBeInTheDocument();
+  });
+
   it("omits every badge for a team with no proven status or final place", () => {
     renderTable({ rows: [{ ...rows[0], clinch: null, final_standing: null }] });
     expect(screen.queryByRole("img")).not.toBeInTheDocument();
@@ -251,6 +269,45 @@ describe("StandingsTable", () => {
     const wk2Neg = secondRowCells[secondRowCells.length - 3];
     expect(wk1Zero.className).toContain("text-ink-faint");
     expect(wk2Neg.className).toContain("text-danger-ink-soft");
+  });
+
+  it("renders an unsortable Seed range column only when enabled, formatting single seeds and ranges", () => {
+    const first = renderTable();
+    expect(screen.queryByRole("columnheader", { name: "Seed range" })).not.toBeInTheDocument();
+    first.unmount();
+
+    const withSeeds = rows.map((row, index) => ({
+      ...row,
+      possible_seeds: index === 0 ? [1] : index === 3 ? [1, 3, 4] : null,
+    }));
+    renderTable({ rows: withSeeds, showSeedRange: true });
+
+    const header = screen.getByRole("columnheader", { name: "Seed range" });
+    expect(header).toBeInTheDocument();
+    expect(header).not.toHaveAttribute("aria-sort");
+    expect(within(header).queryByRole("button")).not.toBeInTheDocument();
+
+    const headers = screen
+      .getAllByRole("columnheader")
+      .map((cell) => (cell.textContent ?? "").replace(/[↕▲▼]/g, "").trim());
+    expect(headers.slice(0, 7)).toEqual([
+      "#",
+      "Team",
+      "Owner",
+      "Season VP",
+      "W-L",
+      "Points for",
+      "Seed range",
+    ]);
+
+    const firstCells = within(dataRows()[0]).getAllByRole("cell");
+    expect(firstCells[5]).toHaveTextContent("1");
+    expect(firstCells[5]).toHaveAttribute("title", "Locked at seed 1");
+
+    const fourthCells = within(dataRows()[3]).getAllByRole("cell");
+    expect(fourthCells[5]).toHaveTextContent("1, 3-4");
+    expect(fourthCells[5]).toHaveAttribute("title", "Possible seeds 1, 3 to 4");
+    expect(within(dataRows()[1]).getAllByRole("cell")[5]).toHaveTextContent("—");
   });
 });
 

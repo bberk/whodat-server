@@ -343,6 +343,58 @@ test("sign up with a member invite, set owner, and read the seeded standings", a
     body: await page.screenshot({ fullPage: true }),
     contentType: "image/png",
   });
+
+  // Live in-progress season with a resolved/narrowed playoff race displays Seed range in the
+  // overall table only, unsortable, and stays free of horizontal page scroll and axe violations.
+  const standingsRoute = /\/api\/v1\/leagues\/\d+\/seasons\/\d+\/standings(?:\?.*)?$/;
+  await page.route(standingsRoute, async (route) => {
+    const response = await route.fetch();
+    const payload = (await response.json()) as {
+      overall: Array<Record<string, unknown>>;
+    };
+    const seedsByIndex = [[1], [1, 3, 4], [2, 3, 4], [3, 4]];
+    const fallbackSeeds = Array.from({ length: payload.overall.length }, (_, i) => i + 1);
+    payload.overall = payload.overall.map((row, index) => ({
+      ...row,
+      possible_seeds: seedsByIndex[index] ?? fallbackSeeds,
+    }));
+    await route.fulfill({
+      status: response.status(),
+      headers: response.headers(),
+      contentType: "application/json",
+      body: JSON.stringify(payload),
+    });
+  });
+  await page.reload();
+  await expect(overall).toBeVisible();
+  const liveHeaders = (await overall.getByRole("columnheader").allInnerTexts()).map(headerText);
+  expect(liveHeaders).toEqual([
+    "#",
+    "team",
+    "owner",
+    "season vp",
+    "w-l",
+    "points for",
+    "seed range",
+    "w1",
+    "w2",
+  ]);
+  const seedRangeHeader = overall.getByRole("columnheader", { name: "Seed range" });
+  await expect(seedRangeHeader).not.toHaveAttribute("aria-sort");
+  await expect(seedRangeHeader.getByRole("button")).toHaveCount(0);
+  const liveRows = overall.getByRole("row");
+  await expect(rowCells(liveRows.nth(1)).nth(6)).toHaveText("1");
+  await expect(rowCells(liveRows.nth(2)).nth(6)).toHaveText("1, 3-4");
+  for (const division of fixture.expected.divisions) {
+    const divTable = page.getByRole("region", {
+      name: `${division.name} division standings, scrollable horizontally`,
+    });
+    const divHeaders = (await divTable.getByRole("columnheader").allInnerTexts()).map(headerText);
+    expect(divHeaders).toEqual(["#", "team", "owner", "season vp", "w-l", "points for"]);
+  }
+  await expectPageDoesNotScrollSideways(page);
+  await expectNoBlockingAxeViolations(page, "standings with seed range");
+  await page.unroute(standingsRoute);
 });
 
 test("admin reads the league admin page without blocking accessibility issues", async ({

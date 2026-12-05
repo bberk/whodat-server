@@ -1885,8 +1885,11 @@
               {
                 "enum": [
                   "X",
+                  "X*",
                   "Y",
+                  "Y*",
                   "Z",
+                  "Z*",
                   "E"
                 ],
                 "type": "string"
@@ -1937,6 +1940,20 @@
           "points_for": {
             "title": "Points For",
             "type": "string"
+          },
+          "possible_seeds": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Possible Seeds"
           },
           "rank": {
             "title": "Rank",
