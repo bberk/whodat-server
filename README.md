@@ -56,7 +56,7 @@ Postgres in CI and production. React + TypeScript + Vite + Tailwind on the front
 |---|---|---|
 | [uv](https://docs.astral.sh/uv/) | Python deps and commands | `brew install uv` |
 | [pnpm](https://pnpm.io/) | Frontend deps and commands | `brew install pnpm` (or `corepack enable`) |
-| Node.js 26.12.1 or newer | Frontend runtime | `brew install node@26` |
+| Node.js 26.14.0 or newer | Frontend runtime | `brew install node@26` |
 | [pre-commit](https://pre-commit.com/) | Git hooks | `uv tool install pre-commit` |
 | `gh` | PR/merge automation | `brew install gh` then `gh auth login` |
 | [gitleaks](https://github.com/gitleaks/gitleaks) | Secret scanning hook | `brew install gitleaks` |

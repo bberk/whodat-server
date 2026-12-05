@@ -4,11 +4,11 @@
 # backend. Pass it as a build arg; changing it requires rebuilding the image.
 # The build stage tag is pinned deliberately so a floating tag cannot silently ship an older,
 # vulnerable Node patch. Bump it together with Node security releases.
-FROM node:26.12.1-alpine AS build
+FROM node:26.14.0-alpine AS build
 
 WORKDIR /app
 
-RUN npm install --global pnpm@12.15.0
+RUN npm install --global pnpm@12.26.0
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
