@@ -22,8 +22,9 @@
 		Permissions-Policy "camera=(), microphone=(), geolocation=()"
 	}
 
-	# DuckDNS DNS-01 works without inbound HTTP-01/TLS-ALPN-01 challenges.
+	# Require TLS 1.3+ and use DuckDNS DNS-01 without inbound HTTP-01/TLS-ALPN-01 challenges.
 	tls {
+		protocols tls1.3
 		dns duckdns {$DUCKDNS_TOKEN}
 	}
 
