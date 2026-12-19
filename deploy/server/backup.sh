@@ -57,7 +57,7 @@ trap cleanup EXIT
 
 gzip -t -- "$temporary"
 mv -- "$temporary" "$destination"
-chmod 600 -- "$destination"
+chmod -- 600 "$destination"
 
 # find rounds file age down to 24-hour units; +13 removes files at least 14 days old.
 find "$backup_dir" -type f -name 'whodat-????????T??????Z.sql.gz' -mtime +13 -delete
