@@ -22,9 +22,11 @@ services:
       - pgdata:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U app"]
-      interval: 5s
+      interval: 60s
       timeout: 5s
-      retries: 10
+      retries: 3
+      start_period: 30s
+      start_interval: 5s
 
   backend:
     build:
@@ -63,14 +65,19 @@ services:
         condition: service_healthy
     healthcheck:
       test:
-        - CMD-SHELL
-        - >-
-          python -c "import urllib.request;
-          urllib.request.urlopen('http://localhost:8000/health', timeout=3)"
-      interval: 5s
+        - CMD
+        - curl
+        - -fsS
+        - -o
+        - /dev/null
+        - --max-time
+        - "3"
+        - http://localhost:8000/health
+      interval: 60s
       timeout: 5s
-      retries: 20
+      retries: 3
       start_period: 30s
+      start_interval: 5s
     command: >
       sh -c "uv run alembic upgrade head &&
              uv run uvicorn app.api.main:app --host 0.0.0.0 --port 8000"

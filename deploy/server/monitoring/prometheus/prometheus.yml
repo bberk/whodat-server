@@ -3,7 +3,7 @@
 # port; reach its UI from a laptop with `ssh -L 9090:127.0.0.1:9090 deploy@<server-lan-ip>`.
 
 global:
-  scrape_interval: 15s
+  scrape_interval: 1m
   scrape_timeout: 10s
   external_labels:
     deployment: whodat-server

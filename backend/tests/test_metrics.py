@@ -7,12 +7,15 @@ path, a league id) is the failure mode that hurts a self-hosted Prometheus most.
 
 from __future__ import annotations
 
+import logging
+
 import pytest
 from fastapi.testclient import TestClient
 from prometheus_client import REGISTRY
 
 from app import metrics as metrics_module
 from app.api.main import create_app
+from app.api.monitoring import _ProbeAccessLogFilter
 from app.metrics import forget_league, observe_league_request, observe_user_request
 
 
@@ -124,3 +127,40 @@ def test_user_attribution_label_sets_are_capped(monkeypatch: pytest.MonkeyPatch)
     assert sample(user_ids[0]) is None
     assert sample(user_ids[1]) is not None
     assert sample(user_ids[2]) is not None
+
+
+def _access_record(args: object) -> logging.LogRecord:
+    """Build a synthetic uvicorn.access log record without formatting it."""
+    return logging.LogRecord(
+        name="uvicorn.access",
+        level=logging.INFO,
+        pathname=__file__,
+        lineno=1,
+        msg='%s - "%s %s HTTP/%s" %s',
+        args=args,  # type: ignore[arg-type]
+        exc_info=None,
+    )
+
+
+def test_probe_access_log_filter_suppresses_successful_probes_only() -> None:
+    """Successful GET /health and /metrics logs are dropped; errors and API logs remain."""
+    access_logger = logging.getLogger("uvicorn.access")
+    create_app()
+    create_app()
+    probe_filters = [f for f in access_logger.filters if isinstance(f, _ProbeAccessLogFilter)]
+    assert len(probe_filters) == 1
+    log_filter = probe_filters[0]
+
+    assert not log_filter.filter(_access_record(("127.0.0.1:1234", "GET", "/health", "1.1", 200)))
+    assert not log_filter.filter(
+        _access_record(("127.0.0.1:1234", "GET", "/health?live=1", "1.1", 200))
+    )
+    assert not log_filter.filter(_access_record(("127.0.0.1:1234", "GET", "/metrics", "1.1", 200)))
+
+    assert log_filter.filter(_access_record(("127.0.0.1:1234", "GET", "/health", "1.1", 500)))
+    assert log_filter.filter(_access_record(("127.0.0.1:1234", "POST", "/health", "1.1", 405)))
+    assert log_filter.filter(_access_record(("127.0.0.1:1234", "GET", "/api/v1/me", "1.1", 200)))
+    assert log_filter.filter(_access_record(("only", "two")))
+    assert log_filter.filter(_access_record(("127.0.0.1:1234", 123, "/health", "1.1", 200)))
+    assert log_filter.filter(_access_record(("127.0.0.1:1234", "GET", "/health", "1.1", None)))
+    assert log_filter.filter(_access_record(("127.0.0.1:1234", "GET", "/health", "1.1", "abc")))
