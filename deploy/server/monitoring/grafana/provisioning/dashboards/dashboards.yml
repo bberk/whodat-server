@@ -6,7 +6,8 @@ providers:
     folder: Victory Points
     type: file
     disableDeletion: false
-    updateIntervalSeconds: 30
+    # Dashboards are baked into the image, so avoid polling disk every 30s at idle.
+    updateIntervalSeconds: 3600
     allowUiUpdates: true
     options:
       path: /etc/grafana/dashboards

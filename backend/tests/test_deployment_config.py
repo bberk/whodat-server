@@ -9,6 +9,8 @@ proxies the two intended backend paths. No test needs Docker or a network.
 
 from __future__ import annotations
 
+import configparser
+import json
 import os
 import re
 import subprocess
@@ -174,3 +176,77 @@ def test_validate_env_prefers_the_environment_over_the_file(tmp_path: Path) -> N
     """Compose gives the exported variable precedence, so the preflight must too."""
     result = _validate_env(tmp_path, "GRAFANA_BIND_ADDRESS=8.8.8.8\n", override="192.168.1.50")
     assert result.returncode == 0, result.stderr
+
+
+def test_server_compose_uses_low_power_healthchecks_and_postgres_naptime() -> None:
+    """Production services poll every 60s at steady state while keeping fast startup checks."""
+    services = _compose("deploy/server/docker-compose.yml")["services"]
+    assert isinstance(services, dict)
+
+    for name in ("postgres", "backend", "frontend", "caddy"):
+        healthcheck = services[name]["healthcheck"]
+        assert healthcheck["interval"] == "60s"
+        assert healthcheck["start_interval"] == "5s"
+
+    backend_test = services["backend"]["healthcheck"]["test"]
+    assert "curl" in backend_test
+    assert not any("python" in str(part) for part in backend_test)
+
+    pg_command = services["postgres"]["command"]
+    assert "autovacuum_naptime=10min" in pg_command
+    assert not any("checkpoint_timeout" in str(part) for part in pg_command)
+
+
+def test_root_compose_uses_curl_and_low_power_healthchecks() -> None:
+    """The root Compose stack matches the 60s steady-state / 5s startup healthcheck settings."""
+    services = _compose("docker-compose.yml")["services"]
+    assert isinstance(services, dict)
+
+    for name in ("postgres", "backend"):
+        healthcheck = services[name]["healthcheck"]
+        assert healthcheck["interval"] == "60s"
+        assert healthcheck["start_interval"] == "5s"
+
+    backend_test = services["backend"]["healthcheck"]["test"]
+    assert "curl" in backend_test
+    assert not any("python" in str(part) for part in backend_test)
+
+
+def test_monitoring_uses_one_minute_cadence_without_dropping_granularity() -> None:
+    """Prometheus, Grafana datasource, and dashboards stay aligned on a 1-minute interval."""
+    prom_config = yaml.safe_load(
+        (REPO_ROOT / "deploy/server/monitoring/prometheus/prometheus.yml").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert prom_config["global"]["scrape_interval"] == "1m"
+
+    datasource = yaml.safe_load(
+        (
+            REPO_ROOT / "deploy/server/monitoring/grafana/provisioning/datasources/prometheus.yml"
+        ).read_text(encoding="utf-8")
+    )
+    assert datasource["datasources"][0]["jsonData"]["timeInterval"] == "1m"
+
+    dashboards_cfg = yaml.safe_load(
+        (
+            REPO_ROOT / "deploy/server/monitoring/grafana/provisioning/dashboards/dashboards.yml"
+        ).read_text(encoding="utf-8")
+    )
+    assert dashboards_cfg["providers"][0]["updateIntervalSeconds"] >= 3600
+
+    for filename in ("api.json", "host.json", "backend-runtime.json"):
+        dashboard = json.loads(
+            (REPO_ROOT / "deploy/server/monitoring/grafana/dashboards" / filename).read_text(
+                encoding="utf-8"
+            )
+        )
+        assert dashboard["refresh"] == "1m"
+
+
+def test_duckdns_timer_keeps_five_minute_schedule_with_relaxed_accuracy() -> None:
+    """DuckDNS stays at 5-minute updates while allowing systemd to coalesce wakeups."""
+    parser = configparser.ConfigParser(interpolation=None)
+    parser.read(REPO_ROOT / "deploy/server/duckdns-update.timer", encoding="utf-8")
+    assert parser["Timer"]["OnCalendar"] == "*-*-* *:0/5:00"
+    assert parser["Timer"]["AccuracySec"] == "1min"

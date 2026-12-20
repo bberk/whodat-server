@@ -8,7 +8,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.body_limit import MAX_REQUEST_BODY_BYTES, RequestBodyLimitMiddleware
-from app.api.monitoring import configure_monitoring
+from app.api.monitoring import configure_monitoring, install_probe_access_log_filter
 from app.api.routes_auth import router as auth_router
 from app.api.routes_elo import router as elo_router
 from app.api.routes_health import router as health_router
@@ -24,6 +24,7 @@ from app.projection_refresh import start_projection_scheduler
 @asynccontextmanager
 async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
     """Start the optional in-process projection scheduler and stop it on shutdown."""
+    install_probe_access_log_filter()
     scheduler = start_projection_scheduler(get_settings())
     try:
         yield

@@ -4,7 +4,8 @@ Description=Refresh the whodat DuckDNS record every five minutes
 [Timer]
 OnCalendar=*-*-* *:0/5:00
 Persistent=true
-AccuracySec=1s
+# Allow systemd to coalesce wakeups within a 1-minute window instead of waking on exact 1s ticks.
+AccuracySec=1min
 Unit=duckdns-update.service
 
 [Install]

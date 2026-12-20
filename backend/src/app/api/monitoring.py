@@ -6,6 +6,7 @@ process-wide :mod:`prometheus_client` registry. Building a new instrumentator fo
 test, worker, or reload creates an application.
 """
 
+import logging
 from collections.abc import Callable
 
 from fastapi import FastAPI
@@ -20,6 +21,39 @@ from app.metrics import (
 
 #: Scrape path. It is excluded from the request metrics and from the OpenAPI schema.
 METRICS_PATH = "/metrics"
+
+#: Probe paths whose successful GET access logs are suppressed to avoid idle disk writes.
+_SILENT_PROBE_PATHS = frozenset({"/health", METRICS_PATH})
+
+
+class _ProbeAccessLogFilter(logging.Filter):
+    """Drop successful GET access-log lines for healthchecks and Prometheus scrapes."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        args = record.args
+        if not isinstance(args, tuple) or len(args) < 5:
+            return True
+        method = args[1]
+        full_path = args[2]
+        status_code = args[4]
+        if not isinstance(method, str) or not isinstance(full_path, str):
+            return True
+        if not isinstance(status_code, (int, str)):
+            return True
+        path = full_path.split("?", 1)[0]
+        if method != "GET" or path not in _SILENT_PROBE_PATHS:
+            return True
+        try:
+            return int(status_code) >= 400
+        except ValueError:
+            return True
+
+
+def install_probe_access_log_filter() -> None:
+    """Attach the probe access-log filter once to ``uvicorn.access``."""
+    access_logger = logging.getLogger("uvicorn.access")
+    if not any(isinstance(existing, _ProbeAccessLogFilter) for existing in access_logger.filters):
+        access_logger.addFilter(_ProbeAccessLogFilter())
 
 
 def _attribution() -> Callable[[Info], None]:
@@ -74,6 +108,7 @@ def configure_monitoring(app: FastAPI, *, version: str, environment: str) -> Non
     Uses route templates (for example ``/api/v1/leagues/{league_id}/standings``) as the handler
     label, never the resolved path, so per-league traffic does not multiply the series count.
     """
+    install_probe_access_log_filter()
     BUILD_INFO.info({"version": version, "env": environment})
     _instrumentator.instrument(app).expose(
         app,

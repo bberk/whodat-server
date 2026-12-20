@@ -588,7 +588,7 @@ Docker daemon never receives a laptop path: the only mounts are named volumes an
 `/proc`, `/sys`, and `/` for node_exporter. Editing those files therefore requires a rebuild
 (`manage.sh update` or `manage.sh deploy`), not a container restart.
 
-- **Prometheus** scrapes `backend:8000/metrics` and `node-exporter:9100` every 15 seconds and
+- **Prometheus** scrapes `backend:8000/metrics` and `node-exporter:9100` every 60 seconds and
   stores the samples on the `prometheus_data` volume. It is published only on
   `127.0.0.1:9090`, so reach its UI through an SSH tunnel:
   `ssh -L 9090:127.0.0.1:9090 deploy@<server-lan-ip>`, then open <http://127.0.0.1:9090>.
